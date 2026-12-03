@@ -217,7 +217,7 @@ jobs:
       - name: Upload APK to Supabase Storage
         env:
           SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
+          APP_SERVICE_ROLE_KEY: ${{ secrets.APP_APP_SERVICE_ROLE_KEY }}
           BUILD_ID: ${{ inputs.build_id }}
           PROJECT_PATH: ${{ inputs.project_path }}
         run: |
@@ -228,13 +228,13 @@ jobs:
           APK_PATH="$PROJECT_PATH/android/app/build/outputs/apk/debug/app-debug.apk"
 
           test -n "$SUPABASE_URL"
-          test -n "$SUPABASE_SERVICE_ROLE_KEY"
+          test -n "$APP_SERVICE_ROLE_KEY"
           test -s "$APK_PATH"
 
           OWNER_ID=$(curl -fsS \
             "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID&select=owner_id" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "apikey: $APP_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $APP_SERVICE_ROLE_KEY" \
             | jq -r '.[0].owner_id // empty')
 
           if [ -z "$OWNER_ID" ]; then
@@ -246,8 +246,8 @@ jobs:
 
           curl -fsS -X POST \
             "$SUPABASE_URL/storage/v1/object/generated-apks/$STORAGE_PATH" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "apikey: $APP_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $APP_SERVICE_ROLE_KEY" \
             -H "Content-Type: application/vnd.android.package-archive" \
             -H "x-upsert: true" \
             --data-binary "@$APK_PATH"
@@ -256,7 +256,7 @@ jobs:
 
           curl -fsS -X PATCH \
             "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" \
-            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "apikey: $APP_SERVICE_ROLE_KEY" \
             -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
             -H "Content-Type: application/json" \
             -H "Prefer: return=minimal" \
@@ -273,10 +273,10 @@ jobs:
         if: failure()
         env:
           SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
+          APP_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
           BUILD_ID: ${{ inputs.build_id }}
         run: |
-          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+          if [ -n "$SUPABASE_URL" ] && [ -n "$APP_SERVICE_ROLE_KEY" ]; then
 
             SUPABASE_URL="${SUPABASE_URL%/}"
 
