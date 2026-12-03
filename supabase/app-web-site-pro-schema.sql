@@ -22,3 +22,26 @@ alter table public.project_versions enable row level security;
 drop policy if exists "Users can read own project versions" on public.project_versions;
 create policy "Users can read own project versions" on public.project_versions for select to authenticated using (auth.uid()=owner_id);
 -- No public INSERT/UPDATE policies: writes happen in the authenticated Edge Function using the server-only service role key.
+
+
+-- V4.0 Android APK builds
+create table if not exists public.app_builds (
+  id uuid primary key,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  app_name text not null,
+  package_id text not null,
+  status text not null default 'queued' check (status in ('queued','building','success','failed')),
+  download_url text,
+  storage_path text,
+  file_size bigint,
+  error_message text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists app_builds_owner_created_idx on public.app_builds(owner_id, created_at desc);
+alter table public.app_builds enable row level security;
+drop policy if exists "Users can view their own APK builds" on public.app_builds;
+create policy "Users can view their own APK builds" on public.app_builds for select using (auth.uid() = owner_id);
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('generated-apks','generated-apks',false,52428800,array['application/vnd.android.package-archive','application/octet-stream'])
+on conflict (id) do nothing;
