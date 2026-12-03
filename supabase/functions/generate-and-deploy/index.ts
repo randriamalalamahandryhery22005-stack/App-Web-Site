@@ -28,40 +28,42 @@ function getTeamQuery() {
 }
 
 async function generateFiles(prompt: string, language: string, type: string) {
-  const apiKey = Deno.env.get("OPENAI_API_KEY");
-  if (!apiKey) throw new Error("Secret OPENAI_API_KEY absent dans Supabase > Edge Functions > Secrets.");
+  const apiKey = Deno.env.get("GEMINI_API_KEY");
+  if (!apiKey) throw new Error("Secret GEMINI_API_KEY absent dans Supabase > Edge Functions > Secrets.");
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: Deno.env.get("OPENAI_MODEL") || "gpt-4.1-mini",
-      response_format: { type: "json_object" },
-      max_completion_tokens: 12000,
-      messages: [
-        {
-          role: "system",
-          content: `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds uniquement en JSON valide sous cette forme exacte : {"files":[{"file":"index.html","data":"contenu"},{"file":"style.css","data":"contenu"},{"file":"app.js","data":"contenu"}]}. Génère exactement ces trois fichiers et aucun autre. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`
-        },
-        { role: "user", content: prompt }
-      ]
-    })
-  });
+  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
+  const systemPrompt = `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds uniquement en JSON valide sous cette forme exacte : {"files":[{"file":"index.html","data":"contenu"},{"file":"style.css","data":"contenu"},{"file":"app.js","data":"contenu"}]}. Génère exactement ces trois fichiers et aucun autre. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`;
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: 12000
+        }
+      })
+    }
+  );
 
   const raw = await response.text();
   let data: any;
-  try { data = JSON.parse(raw); } catch { throw new Error(`Réponse OpenAI illisible (${response.status}).`); }
+  try { data = JSON.parse(raw); } catch { throw new Error(`Réponse Gemini illisible (${response.status}).`); }
   if (!response.ok) {
-    const message = data?.error?.message || `Erreur OpenAI ${response.status}`;
+    const message = data?.error?.message || `Erreur Gemini ${response.status}`;
     throw new Error(message);
   }
 
-  const content = data?.choices?.[0]?.message?.content;
+  const content = data?.candidates?.[0]?.content?.parts
+    ?.map((part: any) => typeof part?.text === "string" ? part.text : "")
+    .join("");
   if (typeof content !== "string" || !content.trim()) {
-    throw new Error("OpenAI a retourné une réponse vide. Vérifiez les crédits et le modèle API.");
+    const reason = data?.promptFeedback?.blockReason;
+    throw new Error(reason ? `Gemini a bloqué la demande (${reason}).` : "Gemini a retourné une réponse vide. Vérifiez la clé API, les quotas et le modèle.");
   }
 
   let parsed: any;
@@ -69,7 +71,7 @@ async function generateFiles(prompt: string, language: string, type: string) {
     const cleaned = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new Error("La réponse de l'IA n'est pas un JSON valide. Cliquez à nouveau sur Créer mon site.");
+    throw new Error("La réponse de Gemini n'est pas un JSON valide. Cliquez à nouveau sur Créer mon site.");
   }
 
   return validateFiles(parsed.files);
