@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a0f0d" />
+      <stop offset="100%" stop-color="#030504" />
+    </linearGradient>
+    <linearGradient id="neonGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00FF88" />
+      <stop offset="100%" stop-color="#00CC6A" />
+    </linearGradient>
+    <linearGradient id="glowGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#00FF88" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#00FF88" stop-opacity="0.0" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+
+  <rect width="512" height="512" rx="112" fill="none" stroke="#00FF88" stroke-width="4" stroke-opacity="0.25" />
+
+  <circle cx="256" cy="256" r="180" fill="url(#glowGrad)" />
+
+  <path d="M190 145 C190 130 205 120 220 135 L235 150 C245 160 245 175 235 185 L190 230 C180 240 165 240 155 230 L140 215 C125 200 135 185 150 185 Z" fill="url(#neonGrad)" opacity="0.9" />
+  
+  <path d="M322 145 C322 130 307 120 292 135 L277 150 C267 160 267 175 277 185 L322 230 C332 240 347 240 357 230 L372 215 C387 200 377 185 362 185 Z" fill="url(#neonGrad)" opacity="0.9" />
+
+  <path d="M256 110 
+           C320 110, 360 160, 360 220 
+           C360 270, 310 325, 256 370 
+           C202 325, 152 270, 152 220 
+           C152 160, 192 110, 256 110 Z" 
+        fill="url(#neonGrad)" />
+
+  <path d="M256 145
+           C300 145, 330 180, 330 220
+           C330 255, 295 300, 256 335
+           C217 300, 182 255, 182 220
+           C182 180, 212 145, 256 145 Z" 
+        fill="#070c0a" />
+
+  <path d="M256 175 C240 175 225 190 225 220 C225 250 256 280 256 280 C256 280 287 250 287 220 C287 190 272 175 256 175 Z" fill="url(#neonGrad)" />
+
+  <circle cx="256" cy="220" r="14" fill="#070c0a" />
+
+</svg>
