@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#141916" />
+      <stop offset="100%" stop-color="#080a09" />
+    </linearGradient>
+    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#00FF88" />
+      <stop offset="100%" stop-color="#00CC6A" />
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00FF88" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#00FF88" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+
+  
+  <circle cx="256" cy="220" r="180" fill="url(#glow)" />
+
+  
+  <path d="M120 180 L120 280 M140 180 L140 280" stroke="#00FF88" stroke-opacity="0.15" stroke-width="6" stroke-linecap="round" />
+  <path d="M392 180 L392 280" stroke="#00FF88" stroke-opacity="0.15" stroke-width="6" stroke-linecap="round" />
+
+  
+  
+  <path d="M256 96 C336 96 384 136 384 216 C384 316 256 400 256 400 C256 400 128 316 128 216 C128 136 176 96 256 96 Z" fill="none" stroke="url(#emerald)" stroke-width="12" stroke-linejoin="round" />
+
+  
+  <path d="M176 270 L176 190 L256 250 L336 190 L336 270" fill="none" stroke="url(#emerald)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+
+  
+  <circle cx="256" cy="235" r="16" fill="url(#emerald)" />
+  <path d="M256 251 L256 315" stroke="url(#emerald)" stroke-width="20" stroke-linecap="round" />
+
+  
+  <text x="256" y="445" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-weight="800" font-size="36" fill="#FFFFFF" text-anchor="middle" letter-spacing="12">MADA</text>
+</svg>
