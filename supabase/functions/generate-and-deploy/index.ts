@@ -366,7 +366,8 @@ async function getDeploymentStatus(deploymentId: string) {
   }
 
   const teamQuery = getTeamQuery();
-  // deploymentId is the concrete id returned by POST /v13/deployments.\n  const response = await fetch(
+  // deploymentId is the concrete id returned by POST /v13/deployments.
+  const response = await fetch(
     `https://api.vercel.com/v13/deployments/${encodeURIComponent(deploymentId)}${teamQuery}`,
     { headers: { "Authorization": `Bearer ${token}` } }
   );
