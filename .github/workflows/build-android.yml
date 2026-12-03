@@ -4,12 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       build_id:
-        description: Supabase app_builds UUID
+        description: UUID de la ligne app_builds dans Supabase
         required: true
         type: string
-
       project_path:
-        description: Path to generated Android web project
+        description: Dossier du projet Android généré dans le dépôt
         required: true
         type: string
 
@@ -30,21 +29,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate project
+      - name: Validate generated project
         env:
           PROJECT_PATH: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-
-          if [[ "$PROJECT_PATH" == *".."* ]]; then
-            echo "Invalid project path"
-            exit 1
-          fi
-
-          test -d "$PROJECT_PATH"
+          case "$PROJECT_PATH" in
+            ""|/*|*..*) echo "Invalid project_path"; exit 1 ;;
+          esac
+          test -f "$PROJECT_PATH/package.json"
+          test -f "$PROJECT_PATH/capacitor.config.json"
           test -f "$PROJECT_PATH/www/index.html"
-
-          echo "Project validated successfully"
+          test -f "$PROJECT_PATH/www/style.css"
+          test -f "$PROJECT_PATH/www/app.js"
+          echo "Generated project validated: $PROJECT_PATH"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -55,158 +53,92 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-
-      - name: Install Android build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y imagemagick jq curl
+          java-version: "21"
 
       - name: Install project dependencies
         working-directory: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-
-          if [ ! -f package.json ]; then
-            npm init -y
-          fi
-
+          node -e "const p=require('./package.json'); for (const n of ['@capacitor/core','@capacitor/cli','@capacitor/android','@capacitor/assets']) if (!p.dependencies?.[n] && !p.devDependencies?.[n]) throw new Error('Missing dependency: '+n)"
           npm install
+          npx cap --version
 
-          npm install \
-            @capacitor/core@^8 \
-            @capacitor/cli@^8 \
-            @capacitor/android@^8 \
-            @capacitor/assets@^4 \
-            sharp
-
-      - name: Configure Capacitor
+      - name: Generate Android icons and splash screen
         working-directory: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-
-          if [ ! -f capacitor.config.json ]; then
-            cat > capacitor.config.json <<'EOF'
-          {
-            "appId": "com.appwebsite.generated",
-            "appName": "App Web Site",
-            "webDir": "www",
-            "server": {
-              "androidScheme": "https"
-            }
-          }
-          EOF
-          fi
-
-          if [ ! -d android ]; then
-            npx cap add android
-          fi
-
-      - name: Generate application icons
-        working-directory: ${{ inputs.project_path }}
-        run: |
-          set -euo pipefail
-
           mkdir -p assets
-
           node <<'NODE'
           const fs = require('fs');
           const sharp = require('sharp');
 
           async function main() {
+            const logoDataPath = 'www/assets/user-logo-data.txt';
+            const logoSvgPath = 'www/assets/logo.svg';
             let input;
 
-            if (fs.existsSync('www/assets/user-logo-data.txt')) {
-              const data = fs.readFileSync(
-                'www/assets/user-logo-data.txt',
-                'utf8'
-              ).trim();
-
-              const base64 = data.includes(',')
-                ? data.split(',').pop()
-                : data;
-
-              input = Buffer.from(base64, 'base64');
-
-            } else if (fs.existsSync('www/assets/logo.svg')) {
-              input = fs.readFileSync('www/assets/logo.svg');
-
-            } else {
-              throw new Error('Application logo not found');
+            if (fs.existsSync(logoDataPath)) {
+              const data = fs.readFileSync(logoDataPath, 'utf8').trim();
+              if (data) {
+                const base64 = data.includes(',') ? data.slice(data.indexOf(',') + 1) : data;
+                input = Buffer.from(base64, 'base64');
+              }
             }
+            if (!input?.length && fs.existsSync(logoSvgPath)) {
+              input = fs.readFileSync(logoSvgPath);
+            }
+            if (!input?.length) throw new Error('No valid app logo found.');
 
-            await sharp(input)
-              .resize(1024, 1024, {
-                fit: 'contain',
-                background: '#07110d'
-              })
-              .png()
-              .toFile('assets/icon-only.png');
+            await sharp(input).resize(1024, 1024, {
+              fit: 'contain', background: '#07110d'
+            }).png().toFile('assets/icon-only.png');
 
-            await sharp(input)
-              .resize(1024, 1024, {
-                fit: 'contain',
-                background: '#07110d'
-              })
-              .png()
-              .toFile('assets/icon-foreground.png');
+            await sharp(input).resize(1024, 1024, {
+              fit: 'contain', background: { r: 7, g: 17, b: 13, alpha: 0 }
+            }).png().toFile('assets/icon-foreground.png');
 
             await sharp({
               create: {
-                width: 1024,
-                height: 1024,
-                channels: 4,
+                width: 1024, height: 1024, channels: 4,
                 background: '#07110d'
               }
-            })
-              .png()
-              .toFile('assets/icon-background.png');
+            }).png().toFile('assets/icon-background.png');
 
-            await sharp(input)
-              .resize(2732, 2732, {
-                fit: 'contain',
+            await sharp({
+              create: {
+                width: 2732, height: 2732, channels: 4,
                 background: '#07110d'
-              })
-              .png()
-              .toFile('assets/splash.png');
-
-            console.log('Application assets generated');
+              }
+            }).composite([{
+              input: await sharp(input).resize(1600, 1600, {
+                fit: 'contain',
+                background: { r: 7, g: 17, b: 13, alpha: 0 }
+              }).png().toBuffer(),
+              gravity: 'centre'
+            }]).png().toFile('assets/splash.png');
           }
-
-          main().catch(error => {
-            console.error(error);
-            process.exit(1);
-          });
+          main().catch(error => { console.error(error); process.exit(1); });
           NODE
-
-      - name: Generate Android resources
-        working-directory: ${{ inputs.project_path }}
-        run: |
-          set -euo pipefail
-
           npx @capacitor/assets generate --android
 
-      - name: Synchronize Capacitor
+      - name: Add Android platform if missing
         working-directory: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
           npx cap sync android
 
-      - name: Build Android APK
+      - name: Build installable debug APK
         working-directory: ${{ inputs.project_path }}/android
         run: |
           set -euo pipefail
-
           chmod +x gradlew
-
           ./gradlew assembleDebug --no-daemon
-
           test -s app/build/outputs/apk/debug/app-debug.apk
 
-          echo "APK successfully generated"
-
-      - name: Upload APK to GitHub Artifacts
+      - name: Upload APK to GitHub Actions artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk-${{ inputs.build_id }}
@@ -214,80 +146,68 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload APK to Supabase Storage
+      - name: Upload APK to private Supabase Storage
         env:
           SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
-          APP_SERVICE_ROLE_KEY: ${{ secrets.APP_APP_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
           BUILD_ID: ${{ inputs.build_id }}
           PROJECT_PATH: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-
           SUPABASE_URL="${SUPABASE_URL%/}"
-
           APK_PATH="$PROJECT_PATH/android/app/build/outputs/apk/debug/app-debug.apk"
 
           test -n "$SUPABASE_URL"
-          test -n "$APP_SERVICE_ROLE_KEY"
+          test -n "$SUPABASE_SERVICE_ROLE_KEY"
           test -s "$APK_PATH"
 
-          OWNER_ID=$(curl -fsS \
+          OWNER_ID=$(curl --fail-with-body --silent --show-error \
             "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID&select=owner_id" \
-            -H "apikey: $APP_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $APP_SERVICE_ROLE_KEY" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
             | jq -r '.[0].owner_id // empty')
 
           if [ -z "$OWNER_ID" ]; then
-            echo "Build owner not found"
+            echo "No owner_id found for build $BUILD_ID"
             exit 1
           fi
 
           STORAGE_PATH="$OWNER_ID/$BUILD_ID.apk"
 
-          curl -fsS -X POST \
+          curl --fail-with-body --silent --show-error -X POST \
             "$SUPABASE_URL/storage/v1/object/generated-apks/$STORAGE_PATH" \
-            -H "apikey: $APP_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $APP_SERVICE_ROLE_KEY" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
             -H "Content-Type: application/vnd.android.package-archive" \
             -H "x-upsert: true" \
             --data-binary "@$APK_PATH"
 
           SIZE=$(stat -c%s "$APK_PATH")
 
-          curl -fsS -X PATCH \
+          curl --fail-with-body --silent --show-error -X PATCH \
             "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" \
-            -H "apikey: $APP_SERVICE_ROLE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
             -H "Content-Type: application/json" \
             -H "Prefer: return=minimal" \
-            --data "{
-              \"status\":\"success\",
-              \"storage_path\":\"$STORAGE_PATH\",
-              \"file_size\":$SIZE,
-              \"updated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
-            }"
+            --data "$(jq -n \
+              --arg path "$STORAGE_PATH" \
+              --arg updated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --argjson size "$SIZE" \
+              '{status:"success",storage_path:$path,file_size:$size,updated_at:$updated}')"
 
-          echo "APK successfully uploaded to Supabase"
+          echo "APK uploaded and build record updated."
 
       - name: Mark build as failed
         if: failure()
         env:
           SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
-          APP_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
           BUILD_ID: ${{ inputs.build_id }}
         run: |
-          if [ -n "$SUPABASE_URL" ] && [ -n "$APP_SERVICE_ROLE_KEY" ]; then
-
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             SUPABASE_URL="${SUPABASE_URL%/}"
-
-            curl -sS -X PATCH \
+            curl --silent --show-error -X PATCH \
               "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" \
               -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
-              -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
               -H "Content-Type: application/json" \
               -H "Prefer: return=minimal" \
-              --data '{
-                "status":"failed",
-                "error_message":"Android APK build failed. Check GitHub Actions logs."
-              }' || true
+              --data '{"status":"failed","error_message":"Android APK build failed. Consultez les logs GitHub Actions.","updated_at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"}' || true
           fi
