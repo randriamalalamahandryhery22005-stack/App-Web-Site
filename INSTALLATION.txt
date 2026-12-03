@@ -1,47 +1,34 @@
-APP WEB SITE — VERSION CORRIGÉE
-Publication : Gemini → GitHub (sauvegarde privée) → projet Vercel → déploiement Production direct → lien public.
+APP WEB SITE PRO — VERSION BÊTA AVANCÉE
 
-IMPORTANT : cette version ne dépend plus du déclenchement automatique d'un webhook GitHub pour publier le site. Les fichiers sont conservés dans un dépôt privé GitHub, puis envoyés directement à l'API de déploiement Vercel. Cela évite le cas « No Production Deployment » causé par un projet Vercel créé sans déploiement Git exploitable.
+IMPORTANT
+Cette version ajoute authentification par email/mot de passe, espace privé par utilisateur, liste des projets, édition IA d'un site existant, éditeur manuel des trois fichiers, aperçu local et historique des versions. Elle réutilise le pipeline GitHub → Vercel existant.
 
-1. SECRETS SUPABASE
-Dans Supabase > Project > Edge Functions > Secrets, configurer :
-- GEMINI_API_KEY : clé Gemini valide
-- GEMINI_MODEL : gemini-2.5-flash (facultatif)
-- GITHUB_TOKEN : token du compte qui créera les dépôts privés. Pour un token classic, scope repo.
-- VERCEL_TOKEN : token du compte Vercel qui créera les projets et déploiements.
-- VERCEL_TEAM_ID : uniquement si le projet doit être créé dans un Team ; ne pas le définir pour un compte personnel.
+1) SAUVEGARDE
+Faites une copie du dépôt et des Edge Function actuellement en production avant remplacement.
 
-Les tokens restent uniquement dans Supabase. Ne jamais les mettre dans app.js ou index.html.
+2) BASE DE DONNÉES
+Dans Supabase > SQL Editor, exécutez une seule fois le fichier supabase/app-web-site-pro-schema.sql. Les tables projects et project_versions utilisent RLS.
 
-2. DROITS ET INTÉGRATIONS
-GitHub : le compte du GITHUB_TOKEN doit pouvoir créer des dépôts privés.
-Vercel : le VERCEL_TOKEN doit appartenir au compte/Team cible et avoir les droits de création de projet et de déploiement.
-L'application GitHub de Vercel n'est plus nécessaire pour déclencher la publication dans cette version (le dépôt GitHub sert de sauvegarde du code). On peut tout de même l'installer pour une future synchronisation Git.
+3) AUTHENTIFICATION
+Dans Supabase > Authentication > Providers, activez Email. Pour les tests, vous pouvez désactiver temporairement la confirmation email; pour la production, gardez la confirmation activée et configurez Site URL + Redirect URLs avec le domaine exact de votre application.
 
-3. DÉPLOYER LA NOUVELLE EDGE FUNCTION
-Depuis le dossier App-Web-Site-main :
-  supabase login
-  supabase link --project-ref uhlapuxghvatorchvqen
-  supabase functions deploy generate-and-deploy --no-verify-jwt
+4) SECRETS EDGE FUNCTION
+Conservez GEMINI_API_KEY, GEMINI_MODEL, GITHUB_TOKEN et VERCEL_TOKEN. Ajoutez SUPABASE_SERVICE_ROLE_KEY (Project Settings > API Keys > secret/service_role key). Ne placez JAMAIS cette clé dans app.js, HTML ou GitHub public. SUPABASE_URL est fourni automatiquement par Supabase; sinon ajoutez https://uhlapuxghvatorchvqen.supabase.co.
+GEMINI_MODEL par défaut: gemini-3.8-flash. Le Free Tier Gemini est limité, soumis à quotas et peut changer; aucune gratuité illimitée n'est garantie.
 
-Vérifier ensuite dans Supabase > Edge Functions que generate-and-deploy est bien à jour.
+5) DÉPLOIEMENT
+Remplacez les fichiers du dépôt par ceux de cette archive, puis déployez: supabase functions deploy generate-and-deploy. Gardez verify_jwt=true. Les appels utilisateur nécessitent une session Supabase valide.
 
-4. UTILISATION
-- Ouvrir App Web Site.
-- Sur l'écran initial, cliquer sur GitHub et Vercel pour ouvrir les pages de connexion/paramètres des comptes.
-- Les secrets sont configurés côté Supabase par l'administrateur ; le bouton « Vérifier les connexions » teste réellement GITHUB_TOKEN et VERCEL_TOKEN.
-- Une fois la vérification réussie, le panneau de création reste accessible.
-- Décrire le site et cliquer sur Créer mon site.
-- Choisir un nom public disponible, puis cliquer sur Publier.
-- Le système crée un dépôt GitHub privé, un projet Vercel et un déploiement Production direct.
-- L'application attend le statut READY puis affiche les boutons Copier le lien et Ouvrir le site.
+6) TESTS OBLIGATOIRES
+- Créez deux comptes de test distincts.
+- Avec A, créez un site et vérifiez qu'il apparaît dans Mes projets.
+- Avec B, vérifiez que le projet de A n'apparaît pas et que get-project avec l'ID de A est refusé.
+- Avec A, modifiez le site via IA, puis vérifiez que le même projet Vercel/domaine est mis à jour.
+- Testez l'éditeur manuel, le bouton copier, l'ouverture du site et l'historique.
 
-5. NOM DÉJÀ UTILISÉ
-Si le nom existe déjà dans le compte/Team Vercel, l'application demande de choisir un autre nom. Elle ne modifie plus silencieusement le nom demandé.
-
-6. SI LE SITE N'EST TOUJOURS PAS EN LIGNE
-- Vérifier les logs de la fonction generate-and-deploy dans Supabase.
-- Vérifier que VERCEL_TOKEN correspond au bon compte ou Team.
-- Vérifier que le compte a les droits Create Project et Deployments.
-- Vérifier les limites/quota du compte Vercel.
-- Un dépôt GitHub peut avoir été créé si l'erreur survient après la création du dépôt ; vérifier GitHub avant de relancer.
+LIMITES À CONNAÎTRE
+- Le générateur actuel produit un site statique composé de index.html, style.css et app.js. Les fonctionnalités nécessitant une vraie base de données/authentification/paiement dans le site généré demandent une intégration backend supplémentaire et ne doivent pas être présentées comme opérationnelles si elles ne sont pas branchées.
+- L'historique conserve des instantanés des fichiers; la restauration en un clic n'est pas encore incluse dans cette version.
+- Le preview s'exécute dans un iframe sandbox local; les services externes et certaines permissions peuvent ne pas fonctionner comme sur le domaine publié.
+- Les dépôts sont créés par le GITHUB_TOKEN administrateur; la propriété logique du projet dans l'application est liée à owner_id. Gardez les dépôts privés et protégez les tokens.
+- Le statut READY est vérifié côté serveur. Les quotas gratuits Gemini, Supabase, GitHub et Vercel peuvent limiter l'usage.
