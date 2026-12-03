@@ -1,1 +1,85 @@
+name: Build Android APK
 
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: Supabase app_builds UUID
+        required: true
+        type: string
+      project_path:
+        description: Path to generated Android web project
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ inputs.project_path }}/package.json
+
+      - name: Install Android build tools
+        run: sudo apt-get update && sudo apt-get install -y imagemagick
+
+      - name: Prepare Capacitor project
+        working-directory: ${{ inputs.project_path }}
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+          mkdir -p resources
+          if [ -f www/assets/user-logo-data.txt ]; then
+            node -e "const fs=require('fs');const sharp=require('sharp');const d=fs.readFileSync('www/assets/user-logo-data.txt','utf8');const b=Buffer.from(d.split(',')[1],'base64');sharp(b).resize(512,512,{fit:'contain',background:'#07110d'}).png().toFile('resources/icon-only.png').then(()=>fs.copyFileSync('resources/icon-only.png','resources/splash.png'));"
+          else
+            convert www/assets/logo.svg -resize 512x512 resources/icon-only.png
+            cp resources/icon-only.png resources/splash.png
+          fi
+          npx capacitor-assets generate --android --iconBackgroundColor '#07110d' --splashBackgroundColor '#07110d'
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: ${{ inputs.project_path }}/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK to private Supabase Storage and update build record
+        env:
+          SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          set -euo pipefail
+          APK_PATH="${{ inputs.project_path }}/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH"
+          OWNER_ID=$(curl -fsS "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID&select=owner_id" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" | jq -r '.[0].owner_id')
+          test -n "$OWNER_ID" && test "$OWNER_ID" != "null"
+          STORAGE_PATH="$OWNER_ID/$BUILD_ID.apk"
+          curl -fsS -X POST "$SUPABASE_URL/storage/v1/object/generated-apks/$STORAGE_PATH" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/vnd.android.package-archive' -H 'x-upsert: true' --data-binary "@$APK_PATH" >/dev/null
+          SIZE=$(stat -c%s "$APK_PATH")
+          curl -fsS -X PATCH "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' -H 'Prefer: return=minimal' --data "{\"status\":\"success\",\"storage_path\":\"$STORAGE_PATH\",\"file_size\":$SIZE,\"updated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+
+      - name: Mark build failed
+        if: failure()
+        env:
+          SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
+          BUILD_ID: ${{ inputs.build_id }}
+        run: |
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            curl -sS -X PATCH "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' -H 'Prefer: return=minimal' --data '{"status":"failed","error_message":"Build failed. Open GitHub Actions logs for details."}' >/dev/null || true
+          fi
