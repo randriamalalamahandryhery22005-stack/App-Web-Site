@@ -13,7 +13,7 @@ Dans Supabase > SQL Editor, exécutez une seule fois le fichier supabase/app-web
 Dans Supabase > Authentication > Providers, activez Email. Pour les tests, vous pouvez désactiver temporairement la confirmation email; pour la production, gardez la confirmation activée et configurez Site URL + Redirect URLs avec le domaine exact de votre application.
 
 4) SECRETS EDGE FUNCTION
-Conservez GEMINI_API_KEY, GEMINI_MODEL, GITHUB_TOKEN et VERCEL_TOKEN. Ajoutez SUPABASE_SERVICE_ROLE_KEY (Project Settings > API Keys > secret/service_role key). Ne placez JAMAIS cette clé dans app.js, HTML ou GitHub public. SUPABASE_URL est fourni automatiquement par Supabase; sinon ajoutez https://uhlapuxghvatorchvqen.supabase.co.
+Conservez GEMINI_API_KEY, GEMINI_MODEL, GITHUB_TOKEN et VERCEL_TOKEN. Ajoutez APP_SERVICE_ROLE_KEY (Project Settings > API Keys > Secret key `sb_secret_...`). Le code Edge Function lit exactement ce nom. Ne placez JAMAIS cette clé dans app.js, HTML ou GitHub public. SUPABASE_URL est fourni automatiquement par Supabase; sinon ajoutez https://uhlapuxghvatorchvqen.supabase.co.
 GEMINI_MODEL par défaut: gemini-3.8-flash. Le Free Tier Gemini est limité, soumis à quotas et peut changer; aucune gratuité illimitée n'est garantie.
 
 5) DÉPLOIEMENT
@@ -32,3 +32,11 @@ LIMITES À CONNAÎTRE
 - Le preview s'exécute dans un iframe sandbox local; les services externes et certaines permissions peuvent ne pas fonctionner comme sur le domaine publié.
 - Les dépôts sont créés par le GITHUB_TOKEN administrateur; la propriété logique du projet dans l'application est liée à owner_id. Gardez les dépôts privés et protégez les tokens.
 - Le statut READY est vérifié côté serveur. Les quotas gratuits Gemini, Supabase, GitHub et Vercel peuvent limiter l'usage.
+
+
+MISE À JOUR UI PRO V3.1
+- Profil créateur fixe en haut avec photo intégrée (profile.jpg) et lien WhatsApp wa.me/261383955105.
+- Écran de vérification GitHub/Vercel obligatoire après connexion utilisateur. Les boutons ouvrent les pages de connexion officielles; le contrôle réel vérifie les tokens serveur GITHUB_TOKEN et VERCEL_TOKEN. Ce n'est PAS un flux OAuth individuel.
+- Import d'images (compressées puis intégrées au HTML) et fichiers texte de référence. Limite 3 Mo par fichier importé, texte 60 Ko.
+- Les emails longs sont tronqués visuellement dans l'en-tête. Les textes sont sélectionnables; boutons de copie pour prompts et code.
+- Le secret serveur attendu est APP_SERVICE_ROLE_KEY. Ne jamais exposer ce secret dans le navigateur.
