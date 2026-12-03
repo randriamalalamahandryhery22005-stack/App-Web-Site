@@ -7,6 +7,7 @@ on:
         description: Supabase app_builds UUID
         required: true
         type: string
+
       project_path:
         description: Path to generated Android web project
         required: true
@@ -15,65 +16,260 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-build-${{ inputs.build_id }}
+  cancel-in-progress: false
+
 jobs:
   build:
+    name: Generate Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      - name: Validate project
+        env:
+          PROJECT_PATH: ${{ inputs.project_path }}
+        run: |
+          set -euo pipefail
 
-      - uses: actions/setup-node@v4
+          if [[ "$PROJECT_PATH" == *".."* ]]; then
+            echo "Invalid project path"
+            exit 1
+          fi
+
+          test -d "$PROJECT_PATH"
+          test -f "$PROJECT_PATH/www/index.html"
+
+          echo "Project validated successfully"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ${{ inputs.project_path }}/package.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
 
       - name: Install Android build tools
-        run: sudo apt-get update && sudo apt-get install -y imagemagick
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick jq curl
 
-      - name: Prepare Capacitor project
+      - name: Install project dependencies
         working-directory: ${{ inputs.project_path }}
         run: |
-          npm install
-          npx cap add android
-          npx cap sync android
-          mkdir -p resources
-          if [ -f www/assets/user-logo-data.txt ]; then
-            node -e "const fs=require('fs');const sharp=require('sharp');const d=fs.readFileSync('www/assets/user-logo-data.txt','utf8');const b=Buffer.from(d.split(',')[1],'base64');sharp(b).resize(512,512,{fit:'contain',background:'#07110d'}).png().toFile('resources/icon-only.png').then(()=>fs.copyFileSync('resources/icon-only.png','resources/splash.png'));"
-          else
-            convert www/assets/logo.svg -resize 512x512 resources/icon-only.png
-            cp resources/icon-only.png resources/splash.png
+          set -euo pipefail
+
+          if [ ! -f package.json ]; then
+            npm init -y
           fi
-          npx capacitor-assets generate --android --iconBackgroundColor '#07110d' --splashBackgroundColor '#07110d'
+
+          npm install
+
+          npm install \
+            @capacitor/core@^8 \
+            @capacitor/cli@^8 \
+            @capacitor/android@^8 \
+            @capacitor/assets@^4 \
+            sharp
+
+      - name: Configure Capacitor
+        working-directory: ${{ inputs.project_path }}
+        run: |
+          set -euo pipefail
+
+          if [ ! -f capacitor.config.json ]; then
+            cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.appwebsite.generated",
+            "appName": "App Web Site",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+          fi
+
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Generate application icons
+        working-directory: ${{ inputs.project_path }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p assets
+
+          node <<'NODE'
+          const fs = require('fs');
+          const sharp = require('sharp');
+
+          async function main() {
+            let input;
+
+            if (fs.existsSync('www/assets/user-logo-data.txt')) {
+              const data = fs.readFileSync(
+                'www/assets/user-logo-data.txt',
+                'utf8'
+              ).trim();
+
+              const base64 = data.includes(',')
+                ? data.split(',').pop()
+                : data;
+
+              input = Buffer.from(base64, 'base64');
+
+            } else if (fs.existsSync('www/assets/logo.svg')) {
+              input = fs.readFileSync('www/assets/logo.svg');
+
+            } else {
+              throw new Error('Application logo not found');
+            }
+
+            await sharp(input)
+              .resize(1024, 1024, {
+                fit: 'contain',
+                background: '#07110d'
+              })
+              .png()
+              .toFile('assets/icon-only.png');
+
+            await sharp(input)
+              .resize(1024, 1024, {
+                fit: 'contain',
+                background: '#07110d'
+              })
+              .png()
+              .toFile('assets/icon-foreground.png');
+
+            await sharp({
+              create: {
+                width: 1024,
+                height: 1024,
+                channels: 4,
+                background: '#07110d'
+              }
+            })
+              .png()
+              .toFile('assets/icon-background.png');
+
+            await sharp(input)
+              .resize(2732, 2732, {
+                fit: 'contain',
+                background: '#07110d'
+              })
+              .png()
+              .toFile('assets/splash.png');
+
+            console.log('Application assets generated');
+          }
+
+          main().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          NODE
+
+      - name: Generate Android resources
+        working-directory: ${{ inputs.project_path }}
+        run: |
+          set -euo pipefail
+
+          npx @capacitor/assets generate --android
+
+      - name: Synchronize Capacitor
+        working-directory: ${{ inputs.project_path }}
+        run: |
+          set -euo pipefail
+
           npx cap sync android
 
-      - name: Build debug APK
+      - name: Build Android APK
         working-directory: ${{ inputs.project_path }}/android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        run: |
+          set -euo pipefail
 
-      - name: Upload APK to private Supabase Storage and update build record
+          chmod +x gradlew
+
+          ./gradlew assembleDebug --no-daemon
+
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+          echo "APK successfully generated"
+
+      - name: Upload APK to GitHub Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ inputs.build_id }}
+          path: ${{ inputs.project_path }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload APK to Supabase Storage
         env:
           SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
           BUILD_ID: ${{ inputs.build_id }}
+          PROJECT_PATH: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-          APK_PATH="${{ inputs.project_path }}/android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK_PATH"
-          OWNER_ID=$(curl -fsS "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID&select=owner_id" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" | jq -r '.[0].owner_id')
-          test -n "$OWNER_ID" && test "$OWNER_ID" != "null"
-          STORAGE_PATH="$OWNER_ID/$BUILD_ID.apk"
-          curl -fsS -X POST "$SUPABASE_URL/storage/v1/object/generated-apks/$STORAGE_PATH" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/vnd.android.package-archive' -H 'x-upsert: true' --data-binary "@$APK_PATH" >/dev/null
-          SIZE=$(stat -c%s "$APK_PATH")
-          curl -fsS -X PATCH "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' -H 'Prefer: return=minimal' --data "{\"status\":\"success\",\"storage_path\":\"$STORAGE_PATH\",\"file_size\":$SIZE,\"updated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
 
-      - name: Mark build failed
+          SUPABASE_URL="${SUPABASE_URL%/}"
+
+          APK_PATH="$PROJECT_PATH/android/app/build/outputs/apk/debug/app-debug.apk"
+
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_SERVICE_ROLE_KEY"
+          test -s "$APK_PATH"
+
+          OWNER_ID=$(curl -fsS \
+            "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID&select=owner_id" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            | jq -r '.[0].owner_id // empty')
+
+          if [ -z "$OWNER_ID" ]; then
+            echo "Build owner not found"
+            exit 1
+          fi
+
+          STORAGE_PATH="$OWNER_ID/$BUILD_ID.apk"
+
+          curl -fsS -X POST \
+            "$SUPABASE_URL/storage/v1/object/generated-apks/$STORAGE_PATH" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            -H "x-upsert: true" \
+            --data-binary "@$APK_PATH"
+
+          SIZE=$(stat -c%s "$APK_PATH")
+
+          curl -fsS -X PATCH \
+            "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: return=minimal" \
+            --data "{
+              \"status\":\"success\",
+              \"storage_path\":\"$STORAGE_PATH\",
+              \"file_size\":$SIZE,
+              \"updated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
+            }"
+
+          echo "APK successfully uploaded to Supabase"
+
+      - name: Mark build as failed
         if: failure()
         env:
           SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
@@ -81,5 +277,17 @@ jobs:
           BUILD_ID: ${{ inputs.build_id }}
         run: |
           if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
-            curl -sS -X PATCH "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' -H 'Prefer: return=minimal' --data '{"status":"failed","error_message":"Build failed. Open GitHub Actions logs for details."}' >/dev/null || true
+
+            SUPABASE_URL="${SUPABASE_URL%/}"
+
+            curl -sS -X PATCH \
+              "$SUPABASE_URL/rest/v1/app_builds?id=eq.$BUILD_ID" \
+              -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+              -H "Content-Type: application/json" \
+              -H "Prefer: return=minimal" \
+              --data '{
+                "status":"failed",
+                "error_message":"Android APK build failed. Check GitHub Actions logs."
+              }' || true
           fi
