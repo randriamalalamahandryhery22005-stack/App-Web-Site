@@ -22,7 +22,15 @@ Supabase > Project > Edge Functions > Secrets :
 Ne mettez jamais OPENAI_API_KEY ou VERCEL_TOKEN dans app.js, HTML ou GitHub.
 
 3. DÉPLOYER / METTRE À JOUR LA FONCTION
-La méthode recommandée est Supabase CLI :
+Pour le déploiement automatique GitHub Actions, ajoutez ces deux secrets dans
+GitHub > Repository > Settings > Secrets and variables > Actions :
+- SUPABASE_ACCESS_TOKEN = token personnel Supabase (Account > Access Tokens)
+- SUPABASE_PROJECT_ID = project ref Supabase (ici : gmsimfthzqrmlpvjbctz)
+
+Ensuite ouvrez GitHub > Actions > Deploy Supabase Function > Run workflow.
+Le workflow dia manao deploy amin'ny --no-verify-jwt sy --use-api.
+
+La méthode manuelle avec Supabase CLI est :
   supabase login
   supabase link --project-ref gmsimfthzqrmlpvjbctz
   supabase functions deploy generate-and-deploy --no-verify-jwt
