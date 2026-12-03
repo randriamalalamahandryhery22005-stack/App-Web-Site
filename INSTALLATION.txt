@@ -4,7 +4,7 @@ CONTENU
 - index.html : interface de création et publication
 - style.css : interface responsive
 - app.js : appel Supabase, affichage du traitement, modification du nom avant publication
-- supabase/functions/generate-and-deploy/index.ts : génération Google Gemini 2.5 Flash, upload Vercel et vérification du statut
+- supabase/functions/generate-and-deploy/index.ts : génération Google Gemini 3.5 Flash-Lite via l’Interactions API, upload Vercel et vérification du statut
 - supabase/config.toml : configuration de la fonction
 
 1. METTRE À JOUR LE SITE VERCEL
@@ -15,7 +15,8 @@ CONTENU
 2. VÉRIFIER LES SECRETS SUPABASE
 Supabase > Project > Edge Functions > Secrets :
 - GEMINI_API_KEY = votre clé API Google Gemini (secret)
-- GEMINI_MODEL = gemini-2.5-flash
+- GEMINI_MODEL = gemini-3.5-flash-lite
+  (Important : remplacez aussi l’ancienne valeur dans Supabase Secrets.)
 - VERCEL_TOKEN = votre token Vercel (secret)
 - VERCEL_TEAM_ID = identifiant réel de l’équipe Vercel (format généralement team_...) ; supprimez ce secret si vous utilisez un compte personnel. Ne mettez pas le nom du projet ou le slug à la place.
 
@@ -38,7 +39,7 @@ La méthode manuelle avec Supabase CLI est :
 Le fichier supabase/config.toml contient aussi verify_jwt = false. Après chaque modification de index.ts, redéployez la fonction.
 
 4. FONCTIONNEMENT
-- Cliquez sur « Créer mon site » : Gemini 2.5 Flash génère index.html, style.css et app.js.
+- Cliquez sur « Créer mon site » : Gemini 3.5 Flash-Lite génère index.html, style.css et app.js.
 - Une fois la création terminée, une zone de publication apparaît.
 - Modifiez le nom public avant de publier. Le lien aura la forme https://nom-choisi.vercel.app.
 - Cliquez sur « Publier mon site maintenant ».
@@ -49,7 +50,7 @@ Le fichier supabase/config.toml contient aussi verify_jwt = false. Après chaque
 L'interface affiche maintenant le fournisseur et l'étape en cause : [Gemini / generate], [Vercel / deploy], [Vercel / status] ou [Supabase Edge Function]. Le détail est également journalisé dans Supabase > Edge Functions > generate-and-deploy > Logs.
 - [Gemini / generate] HTTP 401 : la clé GEMINI_API_KEY est refusée par Google. Créez une nouvelle clé dans Google AI Studio, remplacez le secret Supabase sans guillemets ni espaces, puis réessayez. Le code ne peut pas réparer une clé invalide.
 - [Gemini / generate] HTTP 403 : vérifiez les restrictions de la clé, l'activation de l'API Gemini et les autorisations du projet Google.
-- [Gemini / generate] HTTP 404 : vérifiez GEMINI_MODEL=gemini-2.5-flash et la disponibilité du modèle pour votre clé.
+- [Gemini / generate] HTTP 404 : vérifiez GEMINI_MODEL=gemini-3.5-flash-lite et la disponibilité du modèle pour votre clé. L’ancienne valeur gemini-2.5-flash est automatiquement migrée par cette version du code.
 - [Gemini / generate] HTTP 429 : quota ou limite de requêtes Gemini atteint ; vérifiez les quotas et la facturation Google AI.
 - [Vercel / deploy] ou [Vercel / status] HTTP 401 : le VERCEL_TOKEN est invalide ou expiré ; créez-en un nouveau et remplacez le secret Supabase.
 - [Vercel / deploy] ou [Vercel / status] HTTP 403 : le token n'a pas accès au compte ou à l'équipe ; vérifiez ses permissions et VERCEL_TEAM_ID.
