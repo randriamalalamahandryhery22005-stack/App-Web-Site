@@ -45,10 +45,16 @@ Le fichier supabase/config.toml contient aussi verify_jwt = false. Après chaque
 - L'écran affiche « En cours de traitement » et vérifie l'état réel du déploiement Vercel.
 - Le lien public s'affiche lorsque Vercel indique READY.
 
-5. SI ÇA NE FONCTIONNE PAS
-- 401 / 403 Supabase : redéployez la fonction avec --no-verify-jwt et vérifiez supabase/config.toml. Vérifiez aussi que le nom de fonction est exactement generate-and-deploy.
-- Erreur Gemini : vérifiez GEMINI_API_KEY, les quotas / la facturation API et GEMINI_MODEL=gemini-2.5-flash.
-- Erreur Vercel 400 / 403 : vérifiez que VERCEL_TOKEN appartient au bon compte et dispose des autorisations de déploiement. Si VERCEL_TEAM_ID contient un slug ou un nom de projet (ex. app-web-site), supprimez-le ; pour une équipe, utilisez son vrai ID team_....
+5. DIAGNOSTIC DES ERREURS
+L'interface affiche maintenant le fournisseur et l'étape en cause : [Gemini / generate], [Vercel / deploy], [Vercel / status] ou [Supabase Edge Function]. Le détail est également journalisé dans Supabase > Edge Functions > generate-and-deploy > Logs.
+- [Gemini / generate] HTTP 401 : la clé GEMINI_API_KEY est refusée par Google. Créez une nouvelle clé dans Google AI Studio, remplacez le secret Supabase sans guillemets ni espaces, puis réessayez. Le code ne peut pas réparer une clé invalide.
+- [Gemini / generate] HTTP 403 : vérifiez les restrictions de la clé, l'activation de l'API Gemini et les autorisations du projet Google.
+- [Gemini / generate] HTTP 404 : vérifiez GEMINI_MODEL=gemini-2.5-flash et la disponibilité du modèle pour votre clé.
+- [Gemini / generate] HTTP 429 : quota ou limite de requêtes Gemini atteint ; vérifiez les quotas et la facturation Google AI.
+- [Vercel / deploy] ou [Vercel / status] HTTP 401 : le VERCEL_TOKEN est invalide ou expiré ; créez-en un nouveau et remplacez le secret Supabase.
+- [Vercel / deploy] ou [Vercel / status] HTTP 403 : le token n'a pas accès au compte ou à l'équipe ; vérifiez ses permissions et VERCEL_TEAM_ID.
+- [Supabase Edge Function] : vérifiez le déploiement de generate-and-deploy, supabase/config.toml et les logs Edge Functions.
+- Si VERCEL_TEAM_ID contient un slug ou un nom de projet (ex. app-web-site), supprimez-le pour un compte personnel ; pour une équipe, utilisez son véritable ID team_....
 - Erreur nom déjà utilisé / projet existant : essayez un autre nom public.
 - Erreur Vercel 402 : vérifiez les limites, la facturation et les conditions du compte Vercel.
 - Si le site reste en cours : consultez le déploiement correspondant dans Vercel > Deployments.

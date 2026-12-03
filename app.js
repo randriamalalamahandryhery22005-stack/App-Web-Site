@@ -40,19 +40,38 @@ async function callFunction(payload) {
   const { data, error } = await client.functions.invoke("generate-and-deploy", { body: payload });
   if (error) {
     let detail = error.message || "Erreur de communication avec Supabase.";
-    let status = "";
+    let status = error.context?.status || null;
+    let provider = "Supabase";
+    let stage = payload.action || "requête";
+    let hint = "Vérifiez le déploiement de l'Edge Function et les logs Supabase.";
     try {
-      if (error.context && typeof error.context.json === "function") {
-        status = error.context.status ? ` (HTTP ${error.context.status})` : "";
-        const body = await error.context.json();
-        if (body && (body.error || body.message)) detail = body.error || body.message;
+      const response = error.context;
+      if (response && typeof response.clone === "function") {
+        const raw = await response.clone().text();
+        let body = null;
+        try { body = JSON.parse(raw); } catch (_) {}
+        if (body) {
+          detail = body.error || body.message || detail;
+          provider = body.provider || provider;
+          stage = body.stage || stage;
+          hint = body.hint || hint;
+          if (body.upstreamStatus) status = body.upstreamStatus;
+        } else if (raw) {
+          detail = raw.slice(0, 350);
+        }
       }
     } catch (_) {}
-    console.error("Erreur Edge Function generate-and-deploy:", error);
-    throw new Error(detail + status + " — Vérifiez les logs de Edge Functions dans Supabase et les secrets GEMINI_API_KEY / VERCEL_TOKEN.");
+    console.error("Erreur Edge Function:", { provider, stage, status, error });
+    const statusText = status ? ` (HTTP ${status})` : "";
+    throw new Error(`[${provider} / ${stage}] ${detail}${statusText}. ${hint}`);
   }
-  if (!data) throw new Error("Réponse vide du serveur Supabase.");
-  if (data.error) throw new Error(data.error);
+  if (!data) throw new Error("[Supabase] Réponse vide du serveur.");
+  if (data.error) {
+    const provider = data.provider || "Supabase Edge Function";
+    const stage = data.stage || payload.action || "requête";
+    const status = data.upstreamStatus ? ` (HTTP ${data.upstreamStatus})` : "";
+    throw new Error(`[${provider} / ${stage}] ${data.error}${status}. ${data.hint || "Consultez les logs Supabase."}`);
+  }
   return data;
 }
 
