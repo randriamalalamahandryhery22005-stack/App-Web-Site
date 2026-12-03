@@ -8,20 +8,39 @@ on:
         required: true
         type: string
       project_path:
-        description: Dossier du projet Android généré dans le dépôt
+        description: Chemin du projet Android généré dans le dépôt
         required: true
         type: string
+
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/build-android.yml'
+      - 'project/**'
+      - 'supabase/functions/generate-and-deploy/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-build-${{ inputs.build_id }}
+  group: android-build-${{ inputs.build_id || github.sha }}
   cancel-in-progress: false
 
 jobs:
+  workflow-registration:
+    name: Verify APK workflow registration
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm workflow is active
+        run: |
+          echo "Build Android APK workflow is registered."
+          echo "The actual APK build starts when the application dispatches this workflow with a real build_id and project_path."
+
   build:
     name: Generate Android APK
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -29,11 +48,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate generated project
+      - name: Validate build inputs and generated project
         env:
+          BUILD_ID: ${{ inputs.build_id }}
           PROJECT_PATH: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
+          [[ "$BUILD_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "Invalid build_id"; exit 1; }
           case "$PROJECT_PATH" in
             ""|/*|*..*) echo "Invalid project_path"; exit 1 ;;
           esac
@@ -53,15 +74,23 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: '21'
 
-      - name: Install project dependencies
+      - name: Install Android project dependencies
         working-directory: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-          node -e "const p=require('./package.json'); for (const n of ['@capacitor/core','@capacitor/cli','@capacitor/android','@capacitor/assets']) if (!p.dependencies?.[n] && !p.devDependencies?.[n]) throw new Error('Missing dependency: '+n)"
-          npm install
+          node -e "const p=require('./package.json'); for (const n of ['@capacitor/core','@capacitor/cli','@capacitor/android','@capacitor/assets','sharp']) if (!p.dependencies?.[n] && !p.devDependencies?.[n]) throw new Error('Missing dependency: '+n)"
+          npm install --no-audit --no-fund
           npx cap --version
+
+      - name: Add Android platform
+        working-directory: ${{ inputs.project_path }}
+        run: |
+          set -euo pipefail
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
 
       - name: Generate Android icons and splash screen
         working-directory: ${{ inputs.project_path }}
@@ -73,61 +102,66 @@ jobs:
           const sharp = require('sharp');
 
           async function main() {
-            const logoDataPath = 'www/assets/user-logo-data.txt';
-            const logoSvgPath = 'www/assets/logo.svg';
+            const dataPath = 'www/assets/user-logo-data.txt';
+            const svgPath = 'www/assets/logo.svg';
             let input;
 
-            if (fs.existsSync(logoDataPath)) {
-              const data = fs.readFileSync(logoDataPath, 'utf8').trim();
+            if (fs.existsSync(dataPath)) {
+              const data = fs.readFileSync(dataPath, 'utf8').trim();
               if (data) {
                 const base64 = data.includes(',') ? data.slice(data.indexOf(',') + 1) : data;
                 input = Buffer.from(base64, 'base64');
               }
             }
-            if (!input?.length && fs.existsSync(logoSvgPath)) {
-              input = fs.readFileSync(logoSvgPath);
+            if (!input?.length && fs.existsSync(svgPath)) {
+              input = fs.readFileSync(svgPath);
             }
-            if (!input?.length) throw new Error('No valid app logo found.');
+            if (!input?.length) throw new Error('Application logo not found or invalid.');
 
             await sharp(input).resize(1024, 1024, {
-              fit: 'contain', background: '#07110d'
+              fit: 'contain',
+              background: { r: 7, g: 17, b: 13, alpha: 1 }
             }).png().toFile('assets/icon-only.png');
 
             await sharp(input).resize(1024, 1024, {
-              fit: 'contain', background: { r: 7, g: 17, b: 13, alpha: 0 }
+              fit: 'contain',
+              background: { r: 0, g: 0, b: 0, alpha: 0 }
             }).png().toFile('assets/icon-foreground.png');
 
             await sharp({
               create: {
                 width: 1024, height: 1024, channels: 4,
-                background: '#07110d'
+                background: { r: 7, g: 17, b: 13, alpha: 1 }
               }
             }).png().toFile('assets/icon-background.png');
+
+            const splashLogo = await sharp(input).resize(1600, 1600, {
+              fit: 'contain',
+              background: { r: 0, g: 0, b: 0, alpha: 0 }
+            }).png().toBuffer();
 
             await sharp({
               create: {
                 width: 2732, height: 2732, channels: 4,
-                background: '#07110d'
+                background: { r: 7, g: 17, b: 13, alpha: 1 }
               }
-            }).composite([{
-              input: await sharp(input).resize(1600, 1600, {
-                fit: 'contain',
-                background: { r: 7, g: 17, b: 13, alpha: 0 }
-              }).png().toBuffer(),
-              gravity: 'centre'
-            }]).png().toFile('assets/splash.png');
+            }).composite([{ input: splashLogo, gravity: 'centre' }])
+              .png().toFile('assets/splash.png');
+
+            console.log('Android icon and splash sources generated.');
           }
-          main().catch(error => { console.error(error); process.exit(1); });
+
+          main().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
           NODE
           npx @capacitor/assets generate --android
 
-      - name: Add Android platform if missing
+      - name: Synchronize Capacitor
         working-directory: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-          if [ ! -d android ]; then
-            npx cap add android
-          fi
           npx cap sync android
 
       - name: Build installable debug APK
@@ -137,6 +171,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           test -s app/build/outputs/apk/debug/app-debug.apk
+          echo "APK successfully generated."
 
       - name: Upload APK to GitHub Actions artifact
         uses: actions/upload-artifact@v4
@@ -166,10 +201,7 @@ jobs:
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
             | jq -r '.[0].owner_id // empty')
 
-          if [ -z "$OWNER_ID" ]; then
-            echo "No owner_id found for build $BUILD_ID"
-            exit 1
-          fi
+          [[ "$OWNER_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "Invalid or missing owner_id"; exit 1; }
 
           STORAGE_PATH="$OWNER_ID/$BUILD_ID.apk"
 
@@ -191,12 +223,12 @@ jobs:
               --arg path "$STORAGE_PATH" \
               --arg updated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
               --argjson size "$SIZE" \
-              '{status:"success",storage_path:$path,file_size:$size,updated_at:$updated}')"
+              '{status:"success",storage_path:$path,file_size:$size,updated_at:$updated,error_message:null}')"
 
           echo "APK uploaded and build record updated."
 
       - name: Mark build as failed
-        if: failure()
+        if: failure() && inputs.build_id != ''
         env:
           SUPABASE_URL: ${{ secrets.APP_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.APP_SUPABASE_SERVICE_ROLE_KEY }}
@@ -209,5 +241,8 @@ jobs:
               -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
               -H "Content-Type: application/json" \
               -H "Prefer: return=minimal" \
-              --data '{"status":"failed","error_message":"Android APK build failed. Consultez les logs GitHub Actions.","updated_at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"}' || true
+              --data "$(jq -n \
+                --arg error "Android APK build failed. Check GitHub Actions logs." \
+                --arg updated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                '{status:"failed",error_message:$error,updated_at:$updated}')" || true
           fi
