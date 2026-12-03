@@ -400,7 +400,7 @@ async function requireUser(req: Request) {
   if (!user?.id) throw new Error("Utilisateur non authentifié.");
   return user;
 }
-function dbHeaders() { const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"); if (!key) throw new Error("Secret SUPABASE_SERVICE_ROLE_KEY manquant."); return { apikey:key, Authorization:`Bearer ${key}`, "Content-Type":"application/json", Prefer:"return=representation" }; }
+function dbHeaders() { const key = Deno.env.get("APP_SERVICE_ROLE_KEY"); if (!key) throw new Error("Secret APP_SERVICE_ROLE_KEY manquant."); return { apikey:key, Authorization:`Bearer ${key}`, "Content-Type":"application/json", Prefer:"return=representation" }; }
 async function dbRequest(path:string, init:RequestInit={}) { const base=Deno.env.get("SUPABASE_URL")||"https://uhlapuxghvatorchvqen.supabase.co"; const r=await fetch(`${base}/rest/v1/${path}`,{...init,headers:{...dbHeaders(),...(init.headers||{})}}); const raw=await r.text(); let data:any=null; try{data=raw?JSON.parse(raw):null}catch{} if(!r.ok) throw new Error(data?.message||data?.details||`Supabase Database HTTP ${r.status}: ${raw.slice(0,300)}`); return data; }
 async function ownedProject(userId:string, projectId:string) { const rows=await dbRequest(`projects?id=eq.${encodeURIComponent(projectId)}&owner_id=eq.${encodeURIComponent(userId)}&select=*`); if(!rows?.length) throw new Error("Projet introuvable ou vous n'en êtes pas propriétaire."); return rows[0]; }
 async function saveVersion(project:any, files:any[], userId:string) { await dbRequest("project_versions",{method:"POST",body:JSON.stringify({project_id:project.id,owner_id:userId,version:project.version||1,files})}); }
@@ -450,8 +450,8 @@ serve(async (req: Request) => {
 
     if (action === "generate") {
       const prompt = String(body.prompt || "").trim();
-      if (prompt.length < 20 || prompt.length > 7000) {
-        return json({ error: "La description doit contenir entre 20 et 7000 caractères." }, 400);
+      if (prompt.length < 20 || prompt.length > 30000) {
+        return json({ error: "La description doit contenir entre 20 et 30000 caractères." }, 400);
       }
       const language = String(body.language || "français").slice(0, 40);
       const type = String(body.type || "Site vitrine").slice(0, 60);
@@ -475,7 +475,7 @@ serve(async (req: Request) => {
       const project=await ownedProject(user.id,String(body.projectId||""));
       let files:any[];
       if(action==="update"){
-        const prompt=String(body.prompt||"").trim(); if(prompt.length<3||prompt.length>5000) throw new Error("Décrivez la modification (3 à 5000 caractères).");
+        const prompt=String(body.prompt||"").trim(); if(prompt.length<3||prompt.length>30000) throw new Error("Décrivez la modification (3 à 30000 caractères).");
         const current=validateFiles(project.files);
         const context=`Voici les fichiers actuels du site. Modifie uniquement ce qui est nécessaire, conserve les fonctionnalités existantes, la structure et l'identité visuelle sauf demande contraire. Demande de modification: ${prompt}\n\nFICHIERS ACTUELS:\n${current.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
         files=await generateFiles(context,"français","Modification d'un site existant");
