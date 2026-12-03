@@ -1,26 +1,23 @@
-CONFIGURATION — APP WEB SITE / GEMINI INTERACTIONS
+CONFIGURATION SUPABASE / GEMINI / VERCEL
 
-1) Supabase Edge Function Secrets
-Dans Supabase > Edge Functions > Secrets, configurez :
-- GEMINI_API_KEY : votre clé Google AI Studio (ne la mettez jamais dans le frontend)
-- GEMINI_MODEL : gemini-2.5-flash (recommandé ; le secret peut être omis pour utiliser ce modèle par défaut)
-- VERCEL_TOKEN : votre token Vercel
-- VERCEL_TEAM_ID : uniquement si le projet Vercel appartient à une équipe ; utilisez le vrai Team ID (team_...), pas le nom du projet.
+Secrets à configurer dans Supabase > Edge Functions > Secrets :
+- GEMINI_API_KEY : clé API Google AI Studio valide
+- GEMINI_MODEL : gemini-2.5-flash (facultatif, utilisé par défaut)
+- VERCEL_TOKEN : token Vercel pour la publication
+- VERCEL_TEAM_ID : facultatif, uniquement si le projet appartient à une équipe Vercel
 
-2) Déployer la fonction après chaque modification
-Depuis la racine du projet, exécutez :
-supabase functions deploy generate-and-deploy --no-verify-jwt
+Déploiement depuis le dossier racine du projet :
+1. supabase login
+2. supabase link --project-ref uhlapuxghvatorchvqen
+3. supabase functions deploy generate-and-deploy --no-verify-jwt
 
-Vérifiez ensuite Supabase > Edge Functions > generate-and-deploy > Logs.
+IMPORTANT : après toute modification de supabase/functions/generate-and-deploy/index.ts,
+redéployez impérativement la fonction. Remplacer les fichiers du site web seuls ne
+met pas à jour le code de l'Edge Function.
 
-3) Configuration frontend
-Le frontend utilise l'URL Supabase et la Publishable Key du projet. La clé Publishable peut être exposée côté navigateur ; ne mettez jamais ici une Secret key, service_role, Personal Access Token, GEMINI_API_KEY ou VERCEL_TOKEN.
+La fonction demande une sortie JSON structurée à Gemini, tente automatiquement une
+seconde génération si la réponse est mal formée ou tronquée, extrait proprement
+l'objet JSON et valide la présence des trois fichiers index.html, style.css et app.js.
 
-4) Génération JSON Gemini
-La fonction utilise l'API generateContent avec responseMimeType et responseSchema pour imposer la structure JSON { files: [...] }. La limite de sortie a été augmentée et la fonction détecte explicitement les réponses tronquées (MAX_TOKENS), les réponses vides et les JSON invalides. Elle vérifie ensuite la présence des trois fichiers index.html, style.css et app.js.
-
-5) Test
-Après le déploiement, rechargez le site avec actualisation complète, décrivez le site puis cliquez sur « Créer mon site ». La publication Vercel se fait ensuite séparément.
-
-SECURITE
-Les clés Gemini et Vercel précédemment partagées dans une conversation doivent être révoquées puis remplacées. Ne les incluez jamais dans un ZIP public ou dans GitHub.
+En cas d'échec, ouvrez Supabase > Edge Functions > generate-and-deploy > Logs.
+Vérifiez que les logs correspondent à la dernière heure et au projet uhlapuxghvatorchvqen.
