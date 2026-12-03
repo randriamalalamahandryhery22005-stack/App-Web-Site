@@ -69,7 +69,20 @@ async function generateFiles(prompt: string, language: string, type: string) {
   const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
   const isAndroidApp = type.toLowerCase().includes("android");
   const systemPrompt = isAndroidApp
-    ? `Tu es un ingénieur mobile senior. Crée une application mobile-first complète destinée à être empaquetée avec Capacitor pour Android. Réponds UNIQUEMENT avec un objet JSON valide conforme au schéma. Génère exactement index.html, style.css et app.js. Crée une expérience d'application tactile (navigation mobile, écrans utiles, formulaires validés, états de chargement/erreur/vide, boutons fonctionnels, accessibilité et responsive). N'invente pas de backend distant, d'authentification réelle, de paiement réel ou de notifications push : lorsqu'une fonction exige un serveur ou des identifiants, fournis une interface claire et indique ce qui doit être configuré. N'inclus aucune clé API ni secret. Aucun framework nécessitant un build web. Langue : ${language}. Type : ${type}.`
+    ? `Tu es une équipe d'élite réunissant architecte logiciel mobile, product designer senior, ingénieur UX/UI, développeur front-end senior et QA. Ta mission est de livrer une application Android de qualité commerciale, pas une simple maquette.
+
+EXIGENCES DE LIVRAISON :
+- Génère exactement trois fichiers complets et cohérents : index.html, style.css et app.js. Réponds UNIQUEMENT avec le JSON strict conforme au schéma, sans Markdown ni texte extérieur.
+- Design premium et contemporain : hiérarchie visuelle nette, identité graphique cohérente, palette raffinée, typographie lisible, cartes élégantes, icônes SVG intégrées, micro-interactions sobres, animations fluides, skeleton/loading states, empty states, confirmations, toasts et messages d'erreur utiles. Aucun texte coupé, aucun élément qui déborde, aucun bouton décoratif.
+- Mobile-first pour Android : viewport correct, zones tactiles >=44px, safe-area-inset, navigation adaptée au pouce, clavier virtuel pris en compte, formulaires accessibles, défilement naturel, responsive téléphone/tablette et orientation demandée dans le prompt.
+- Construis les écrans, sous-écrans, menus, filtres, recherches, formulaires, tableaux de bord et flux métier réellement nécessaires au type d'application. Tous les boutons et liens visibles doivent effectuer une action cohérente. N'ajoute pas de commandes factices.
+- Fonctionnalités locales réellement opérationnelles : validation des données, CRUD selon le besoin, persistance localStorage/IndexedDB lorsque pertinent, gestion des erreurs, confirmation avant suppression, état vide, recherche/tri/filtrage, calculs cohérents, export/import si utile.
+- Temps réel côté interface : mettre à jour immédiatement l'interface après chaque action (optimistic UI), centraliser l'état, écouter les événements storage et utiliser BroadcastChannel lorsqu'il est disponible pour synchroniser les onglets/instances locales; gérer online/offline et reconnecter proprement. Ne prétends jamais qu'une synchronisation multi-utilisateur ou multi-appareil fonctionne sans backend configuré.
+- Si le prompt fournit explicitement une configuration backend exploitable, intègre-la proprement. Sinon, crée une couche de données isolée et documente dans l'interface Paramètres ce qui doit être renseigné pour activer une vraie synchronisation distante. N'invente ni URL, ni identifiants, ni clés. Ne stocke jamais de secret privilégié dans le client.
+- Sécurité et qualité : échapper les contenus utilisateur injectés dans le HTML, éviter eval et les dépendances externes inutiles, protéger les actions destructives, ne pas demander d'autorisations Android non nécessaires.
+- Le HTML doit référencer style.css et app.js (les fichiers seront intégrés par le pipeline si les références sont retirées). Aucun framework nécessitant un build web. Aucun code tronqué, TODO, placeholder vide ou lorem ipsum.
+- Avant de répondre, vérifie mentalement la cohérence des IDs HTML utilisés par JavaScript, la syntaxe JS/CSS, chaque navigation, chaque formulaire et chaque action. Privilégie une application moins vaste mais entièrement fonctionnelle plutôt qu'une liste de fonctions simulées.
+Langue : ${language}. Type : ${type}.`
     : `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après le JSON. Respecte strictement le schéma fourni. Génère exactement trois fichiers : index.html, style.css et app.js. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`;
 
   const responseSchema = {
@@ -198,7 +211,17 @@ async function githubRequest(path: string, token: string, init: RequestInit = {}
   try { data = raw ? JSON.parse(raw) : {}; } catch { /* keep empty response */ }
   if (!response.ok) {
     const detail = data?.message || raw.slice(0, 500) || `GitHub HTTP ${response.status}`;
-    throw new Error(`GitHub (${response.status}) : ${detail}`);
+    const accepted = response.headers.get("x-accepted-github-permissions") || "";
+    let hint = "";
+    if (response.status === 403 && /Resource not accessible by personal access token|Resource not accessible by integration/i.test(detail)) {
+      if (/\/user\/repos/.test(path)) hint = " Autorisation requise pour créer un dépôt : Repository creation (write) ou Administration (write), avec accès au compte propriétaire.";
+      else if (/\/contents\//.test(path)) hint = " Autorisation requise sur le dépôt cible : Contents (read and write). Vérifiez aussi que ce dépôt est sélectionné dans le PAT.";
+      else if (/\/actions\/workflows\/.+\/dispatches/.test(path)) hint = " Autorisation requise sur le dépôt source : Actions (read and write). Le workflow doit être actif et accepter workflow_dispatch.";
+      else hint = " Vérifiez les permissions du PAT et son accès au dépôt ciblé.";
+      if (accepted) hint += ` Permissions indiquées par GitHub : ${accepted}.`;
+      hint += " Après modification des permissions, régénérez le token si nécessaire puis remplacez GITHUB_TOKEN dans Supabase > Edge Functions > Secrets.";
+    }
+    throw new Error(`GitHub (${response.status}) : ${detail}${hint}`);
   }
   return data;
 }
@@ -464,9 +487,33 @@ async function createAndroidBuild(userId:string, body:any) {
   if(prompt.length<20||prompt.length>30000) throw new Error("La description doit contenir entre 20 et 30000 caractères.");
   const owner= Deno.env.get('GITHUB_BUILD_OWNER'); const repo= Deno.env.get('GITHUB_BUILD_REPO'); const token=Deno.env.get('GITHUB_TOKEN');
   if(!owner||!repo||!token) throw new Error('Configuration APK manquante : ajoutez GITHUB_BUILD_OWNER et GITHUB_BUILD_REPO dans les Secrets Supabase, et vérifiez GITHUB_TOKEN.');
+  // Vérifie le dépôt et le workflow avant d'écrire les fichiers du build.
+  await githubRequest(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,token);
+  const workflow=await githubRequest(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/build-android.yml`,token);
+  if(workflow?.state && workflow.state!=='active') throw new Error('Le workflow build-android.yml est désactivé dans GitHub Actions. Activez-le dans Actions > Build Android APK.');
   const language=String(body.language||'Français').slice(0,40);
-  const system=`Tu es un développeur mobile senior. Génère une application mobile web complète destinée à être empaquetée avec Capacitor dans Android. Retourne uniquement un JSON strict avec exactement index.html, style.css et app.js. Interface mobile-first, navigation tactile, pages/fonctions cohérentes avec le prompt, gestion des états vides, validation des formulaires, accessibilité, sans API keys ni secrets. N'invente pas de backend distant: si une fonction nécessite serveur/paiement/notifications, crée une interface clairement indiquée comme nécessitant une configuration. Langue ${language}. Application: ${appName}. Package: ${packageId}. Demande: ${prompt}`;
-  const files=await generateFiles(system,language,'Application Android mobile');
+  const system=`BRIEF PRODUIT ANDROID — ${appName}
+Identifiant Android : ${packageId}
+Langue : ${language}
+
+DEMANDE UTILISATEUR :
+${prompt}
+
+LIVRABLE ATTENDU : une véritable application mobile web premium, complète et exploitable, compilable avec Capacitor. Applique toutes les exigences de design, d'architecture, d'accessibilité, de sécurité, de persistance locale et de synchronisation instantanée de l'interface décrites dans tes instructions système. Analyse le métier demandé et construis les parcours de bout en bout : accueil, navigation, écrans détaillés, actions, validations, états de chargement/erreur/vide, réglages et profil si pertinents. Ne crée pas des pages inutiles pour gonfler le volume. Tous les contrôles visibles doivent fonctionner. Prévois un modèle de données cohérent et des mises à jour immédiates de l'interface. Pour les données partagées entre appareils, ne simule pas un serveur : prépare une couche d'intégration clairement isolée et signale les paramètres backend requis si l'utilisateur ne les a pas fournis. N'invente aucun compte, clé API, paiement, notification push ou service distant. Utilise une conception visuelle soignée et cohérente, avec responsive réel sur petits écrans Android. Retourne exactement index.html, style.css et app.js, complets et sans code tronqué.`;
+  let files=await generateFiles(system,language,'Application Android mobile');
+  const androidIssues=inspectSiteFiles(files);
+  if(androidIssues.length){
+    const qaPrompt=`AUDIT QA AVANT COMPILATION ANDROID. Corrige uniquement les problèmes ci-dessous sans supprimer de fonctionnalités, sans simplifier le design premium et sans changer le besoin métier. Vérifie également les interactions, les IDs DOM, les formulaires, la navigation mobile, la persistance locale et les états d'erreur. Retourne les trois fichiers complets.
+
+PROBLÈMES STATIQUES :
+${androidIssues.join("\n")}
+
+FICHIERS :
+${files.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
+    files=await generateFiles(qaPrompt,language,'Correction QA Android');
+    const remaining=inspectSiteFiles(files);
+    if(remaining.length) throw new Error(`Contrôle qualité Android non validé : ${remaining.join(' ')}`);
+  }
   const buildId=crypto.randomUUID(); const projectPath=`apk-projects/${buildId}`;
   const logo=String(body.logo||''); let logoSvg='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="100" fill="#07110d"/><path d="M256 60 315 197 452 256 315 315 256 452 197 315 60 256 197 197Z" fill="#39ff14"/></svg>';
   if(logo.startsWith('data:image/svg+xml')) { try { const encoded=logo.split(',')[1]||''; logoSvg=decodeURIComponent(escape(atob(encoded))); } catch { /* keep safe default icon */ } }
