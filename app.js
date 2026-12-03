@@ -155,7 +155,7 @@ $("publish").addEventListener("click", async () => {
   $("generate").disabled = true;
   $("publishPanel").classList.add("hidden");
   $("result").classList.add("hidden");
-  setProgress("Publication en cours", "Étape 2/2 : transfert des fichiers vers Vercel et préparation du site public...", true, "58%");
+  setProgress("Publication en cours", "Étape 2/2 : création du dépôt GitHub, transfert des fichiers puis déploiement automatique sur Vercel...", true, "58%");
 
   try {
     const deployed = await callFunction({
@@ -166,11 +166,11 @@ $("publish").addEventListener("click", async () => {
     if (!deployed.deploymentId) throw new Error("Vercel n'a pas retourné l'identifiant de publication.");
 
     let finished = false;
-    const maxChecks = 35;
+    const maxChecks = 60;
     for (let i = 0; i < maxChecks; i++) {
       const percent = Math.min(62 + Math.round((i / maxChecks) * 34), 96);
-      setProgress("En cours de traitement", "Vercel construit et met en ligne votre site. Cela peut prendre quelques instants...", true, percent + "%");
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      setProgress("En cours de traitement", "Les fichiers sont sur GitHub. Vercel construit et prépare votre site public...", true, percent + "%");
+      await new Promise(resolve => setTimeout(resolve, 4000));
       const state = await callFunction({
         action: "status",
         deploymentId: deployed.deploymentId

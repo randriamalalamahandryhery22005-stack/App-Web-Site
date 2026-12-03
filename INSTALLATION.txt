@@ -1,23 +1,60 @@
-CONFIGURATION SUPABASE / GEMINI / VERCEL
+APP WEB SITE — INSTALLATION ET PUBLICATION AUTOMATIQUE GITHUB → VERCEL
 
-Secrets à configurer dans Supabase > Edge Functions > Secrets :
-- GEMINI_API_KEY : clé API Google AI Studio valide
-- GEMINI_MODEL : gemini-2.5-flash (facultatif, utilisé par défaut)
-- VERCEL_TOKEN : token Vercel pour la publication
-- VERCEL_TEAM_ID : facultatif, uniquement si le projet appartient à une équipe Vercel
+FONCTIONNEMENT
+1. Gemini génère les trois fichiers du site : index.html, style.css et app.js.
+2. App Web Site crée automatiquement un dépôt GitHub privé unique pour ce site.
+3. Les trois fichiers sont envoyés dans le dépôt GitHub et enregistrés par commit.
+4. Vercel crée un projet connecté à ce dépôt GitHub.
+5. L'intégration GitHub de Vercel lance automatiquement le déploiement de la branche principale.
+6. App Web Site vérifie l'état du déploiement et affiche le lien public lorsque Vercel indique READY.
 
-Déploiement depuis le dossier racine du projet :
-1. supabase login
-2. supabase link --project-ref uhlapuxghvatorchvqen
-3. supabase functions deploy generate-and-deploy --no-verify-jwt
+CONFIGURATION À FAIRE UNE SEULE FOIS
 
-IMPORTANT : après toute modification de supabase/functions/generate-and-deploy/index.ts,
-redéployez impérativement la fonction. Remplacer les fichiers du site web seuls ne
-met pas à jour le code de l'Edge Function.
+A. GITHUB — créer le token
+1. Ouvrez https://github.com/settings/tokens
+2. Pour la configuration la plus simple, créez un Personal Access Token (classic).
+3. Cochez le scope `repo` afin de pouvoir créer des dépôts privés et y envoyer les fichiers.
+4. Créez le token et copiez-le immédiatement.
+   Le token doit appartenir au compte GitHub personnel qui possédera les dépôts générés.
 
-La fonction demande une sortie JSON structurée à Gemini, tente automatiquement une
-seconde génération si la réponse est mal formée ou tronquée, extrait proprement
-l'objet JSON et valide la présence des trois fichiers index.html, style.css et app.js.
+B. VERCEL — connecter GitHub
+1. Connectez-vous au compte Vercel qui hébergera les sites : https://vercel.com/dashboard
+2. Dans les paramètres d'intégration Git, connectez le même compte GitHub que celui utilisé pour GITHUB_TOKEN : https://vercel.com/account/integrations
+3. Dans l'installation de l'application Vercel sur GitHub, autorisez l'accès aux dépôts privés créés automatiquement. Choisissez « All repositories » ou autorisez les nouveaux dépôts concernés.
+4. Créez un Vercel token ici : https://vercel.com/account/tokens
+5. Le compte/Team ciblé par le token doit avoir le droit de créer des projets : Owner ou Member, ou Developer avec la permission « Create Project ».
+6. Si vous utilisez un Team Vercel, récupérez son Team ID dans les paramètres du Team. Si vous utilisez uniquement votre compte personnel, n'ajoutez pas VERCEL_TEAM_ID.
 
-En cas d'échec, ouvrez Supabase > Edge Functions > generate-and-deploy > Logs.
-Vérifiez que les logs correspondent à la dernière heure et au projet uhlapuxghvatorchvqen.
+C. SUPABASE — ajouter les secrets
+Ouvrez le projet Supabase puis Edge Functions > Secrets :
+https://supabase.com/dashboard/project/uhlapuxghvatorchvqen/settings/functions
+Ajoutez ou mettez à jour :
+- GEMINI_API_KEY = votre clé API Gemini
+- GEMINI_MODEL = gemini-2.5-flash (facultatif)
+- GITHUB_TOKEN = votre token GitHub
+- VERCEL_TOKEN = votre token Vercel
+- VERCEL_TEAM_ID = Team ID uniquement si vous déployez dans un Team Vercel
+
+Ne placez jamais ces secrets dans index.html, style.css ou app.js.
+
+D. DÉPLOYER LA SUPABASE EDGE FUNCTION
+Depuis le dossier App-Web-Site-main, exécutez :
+  supabase login
+  supabase link --project-ref uhlapuxghvatorchvqen
+  supabase functions deploy generate-and-deploy --no-verify-jwt
+
+UTILISATION
+1. Ouvrez App Web Site.
+2. Décrivez le site et cliquez sur « Créer mon site ».
+3. Lorsque la création est terminée, vérifiez/modifiez le nom public.
+4. Cliquez sur « Publier mon site maintenant ».
+5. Laissez la page ouverte pendant que GitHub reçoit les fichiers et que Vercel construit le site.
+6. Lorsque le statut Vercel est READY, App Web Site affiche le lien public .vercel.app.
+
+À SAVOIR / DÉPANNAGE
+- Chaque site reçoit son propre dépôt GitHub privé et son propre projet Vercel.
+- Le nom demandé est utilisé s'il est disponible. S'il est déjà pris dans le compte Vercel, un suffixe unique est ajouté et le lien affiché utilise le vrai nom du projet.
+- Si le dépôt GitHub est créé mais Vercel refuse de l'importer, vérifiez que l'application GitHub de Vercel a accès aux nouveaux dépôts privés.
+- Si Vercel renvoie « You don't have permission to create a project », corrigez le rôle/permission du compte associé au VERCEL_TOKEN. Le Team ID seul ne donne pas de permission.
+- Si la publication échoue après la création du dépôt GitHub, vérifiez le dépôt dans GitHub avant de relancer afin d'éviter de créer plusieurs dépôts inutiles.
+- Les sites générés sont statiques (HTML/CSS/JS). Aucun build framework n'est requis.
