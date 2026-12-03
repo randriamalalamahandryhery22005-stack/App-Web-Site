@@ -1,0 +1,92 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100vh;
+  background: #07110d;
+  color: #e8f5ed;
+  font-family: Arial, sans-serif;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  background: #10251a;
+  border-bottom: 1px solid #28553a;
+}
+
+.logo {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.header h1 {
+  font-size: 21px;
+  font-weight: 500;
+}
+
+.container {
+  width: 100%;
+  max-width: 600px;
+  margin: 60px auto;
+  padding: 20px;
+}
+
+.card {
+  background: #10251a;
+  border: 1px solid #28553a;
+  border-radius: 18px;
+  padding: 28px 20px;
+  text-align: center;
+}
+
+.status {
+  color: #48d887;
+  margin-bottom: 25px;
+  font-size: 14px;
+}
+
+.card h2 {
+  font-size: 25px;
+  margin-bottom: 15px;
+  font-weight: 500;
+}
+
+.card p {
+  color: #b5c9bb;
+  line-height: 1.7;
+  margin-bottom: 20px;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  border: none;
+  border-radius: 10px;
+  background: #20a65b;
+  color: white;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+button:active {
+  transform: scale(0.98);
+}
+
+#message {
+  margin-top: 20px;
+}
+
+footer {
+  text-align: center;
+  padding: 20px;
+  color: #8ba493;
+  font-size: 12px;
+}
