@@ -1,0 +1,27 @@
+ATELIER IA — INSTALLATION
+
+1. Frontend
+Importez index.html, style.css et app.js dans un dépôt GitHub, puis importez ce dépôt dans Vercel.
+Framework : Other. Build command : vide. Output directory : . (racine).
+
+2. Secrets Supabase
+Dans Supabase > Edge Functions > Secrets, ajoutez :
+OPENAI_API_KEY = votre clé API OpenAI
+VERCEL_TOKEN = votre token Vercel
+OPENAI_MODEL = gpt-4.1-mini (facultatif)
+VERCEL_TEAM_ID = identifiant équipe Vercel (facultatif)
+
+Ne placez jamais OPENAI_API_KEY ou VERCEL_TOKEN dans le frontend.
+
+3. Déploiement de la fonction
+Avec Supabase CLI :
+supabase login
+supabase link --project-ref gmsimfthzqrmlpvjbctz
+supabase functions deploy generate-and-deploy --no-verify-jwt
+
+4. Utilisation
+Ouvrez l'application, décrivez votre site et cliquez sur Générer.
+La fonction demande le code à OpenAI puis l'envoie à Vercel.
+
+IMPORTANT
+Cette version de démonstration autorise l'appel de la fonction sans connexion utilisateur. Avant une ouverture publique, ajoutez Supabase Auth, des quotas par utilisateur, une limitation de débit et une validation stricte des demandes afin d'éviter l'utilisation abusive de vos crédits OpenAI et Vercel. Vérifiez également les limites et conditions des comptes OpenAI et Vercel.

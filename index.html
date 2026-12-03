@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Atelier IA - Créateur de Sites Web</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<header><div class="logo">✦ Atelier<span>IA</span></div><div class="status">● Studio opérationnel</div></header>
+<main>
+<section class="hero">
+<span class="badge">CRÉATION WEB PAR INTELLIGENCE ARTIFICIELLE</span>
+<h1>Créez votre site web<br><span>avec l'intelligence artificielle.</span></h1>
+<p>Décrivez votre idée. Notre IA construit votre site web professionnel et le publie sur Vercel.</p>
+</section>
+<section class="builder">
+<div class="card">
+<h2>✦ Nouveau projet</h2><p class="subtitle">Décrivez le site web que vous souhaitez créer.</p>
+<label>Description de votre projet</label>
+<textarea id="prompt" maxlength="7000" placeholder="Exemple : Crée un site web professionnel pour mon entreprise. Je veux une page d'accueil, une galerie, une présentation, des services et un formulaire de contact..."></textarea>
+<div class="counter"><span id="count">0</span> / 7000 caractères</div>
+<label>Nom du site</label><input id="siteName" placeholder="Exemple : mon-entreprise">
+<label>Langue du site</label>
+<select id="language"><option value="français">Français</option><option value="malagasy">Malagasy</option><option value="anglais">Anglais</option><option value="français et malagasy">Français + Malagasy</option></select>
+<label>Type de site</label>
+<select id="type"><option value="Site vitrine">Site vitrine</option><option value="Boutique en ligne">Boutique en ligne</option><option value="Portfolio">Portfolio</option><option value="Blog">Blog</option><option value="Application web">Application web</option><option value="Site personnalisé">Autre / Personnalisé</option></select>
+<button id="generate">✦ Générer mon site web <span>→</span></button>
+<div id="loading" class="hidden"><div class="spinner"></div><p>Notre IA construit votre site...</p><small>Création du design et des fonctionnalités.</small></div>
+<div id="error" class="error hidden"></div>
+</div>
+<div class="card info">
+<h2>Votre studio de création</h2>
+<div class="preview"><div class="preview-top"><i></i><i></i><i></i><span>votre-site.vercel.app</span></div>
+<div class="preview-content"><div class="preview-logo">VOTRE MARQUE</div><h2>Votre prochain<br><span>grand projet.</span></h2><p>Un site web imaginé pour vous.</p><button>Découvrir →</button></div></div>
+<h3>Comment ça fonctionne ?</h3>
+<div class="step"><b>01</b><div><strong>Décrivez votre idée</strong><p>Expliquez votre projet à l'IA.</p></div></div>
+<div class="step"><b>02</b><div><strong>Création automatique</strong><p>L'IA génère votre site complet.</p></div></div>
+<div class="step"><b>03</b><div><strong>Publication Vercel</strong><p>Recevez votre lien public.</p></div></div>
+</div>
+</section>
+<section id="result" class="card result hidden"><h2>✓ Votre site est publié !</h2><p>Votre site web est disponible à cette adresse :</p><a id="siteLink" href="#" target="_blank" rel="noopener"></a><button id="copy">Copier le lien</button></section>
+</main>
+<footer>© 2026 Atelier IA — Création Web Intelligente</footer>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+</body></html>
