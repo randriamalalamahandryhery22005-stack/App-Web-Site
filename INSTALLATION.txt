@@ -46,3 +46,26 @@ MISE À JOUR V3.2 — RESTAURATION DES VERSIONS
 - L'historique affiche désormais un bouton « Restaurer cette version » pour chaque sauvegarde.
 - Avant restauration, le serveur sauvegarde l'état courant, réécrit les fichiers du dépôt GitHub, lance un nouveau déploiement Vercel Production et incrémente le numéro de version du projet.
 - La restauration doit être testée sur un projet non critique avant usage réel. Vérifiez que le déploiement atteint READY et que le domaine public affiche bien la version restaurée.
+
+
+MISE À JOUR V3.4 — AI AUTO REPAIR + LIVE PREVIEW
+- Après génération, un aperçu instantané est affiché avant publication.
+- L'éditeur met à jour l'aperçu automatiquement pendant la saisie (avec un léger délai).
+- Le navigateur transmet les erreurs JavaScript de l'aperçu à l'Edge Function; l'IA tente une correction automatique, sans publier. Une tentative automatique est limitée par aperçu pour éviter une boucle.
+- Boutons « Analyser et réparer avec l'IA » disponibles pour lancer un audit préventif à la demande.
+- Les demandes de modification existantes utilisent désormais une proposition : aperçu et vérification d'abord, puis bouton explicite « Approuver et publier sur GitHub + Vercel ». Aucun commit ni déploiement n'est effectué avant approbation pour ce flux.
+- Les demandes de modification peuvent être formulées en malagasy ou en français; la consigne serveur demande de respecter la langue de l'utilisateur.
+- Le serveur vérifie la structure HTML, l'équilibre des accolades CSS, la syntaxe JavaScript et les identifiants HTML dupliqués avant publication.
+
+DÉPLOIEMENT V3.4
+1. Sauvegardez le dépôt GitHub et l'Edge Function active.
+2. Remplacez les fichiers du dépôt par ceux de cette archive et faites un commit sur main.
+3. Dans Supabase, déployez la fonction mise à jour : supabase functions deploy generate-and-deploy --project-ref uhlapuxghvatorchvqen.
+4. Gardez verify_jwt=true et les secrets déjà configurés, notamment GEMINI_API_KEY, GEMINI_MODEL, GITHUB_TOKEN, VERCEL_TOKEN, APP_SERVICE_ROLE_KEY et VERCEL_TEAM_ID si vous utilisez une Team. Aucun nouveau secret n'est requis.
+5. Testez d'abord sur un site non critique : génération + aperçu, demande de modification + aperçu, annulation, puis approbation et vérification du statut READY sur Vercel.
+
+LIMITES
+- L'aperçu utilise un iframe sandboxé et n'est pas identique à 100 % au domaine publié; APIs externes, cookies, authentification et permissions peuvent différer.
+- L'auto-repair détecte les erreurs JavaScript remontées par l'aperçu et les défauts statiques simples. Il ne garantit pas la détection de tous les bugs métier ou défauts visuels. Utilisez l'audit IA et vérifiez l'aperçu avant publication.
+- Les appels IA consomment le quota Gemini gratuit disponible; aucune utilisation gratuite illimitée n'est garantie.
+- Les corrections proposées ne sont pas publiées tant que l'utilisateur n'a pas cliqué sur le bouton d'approbation.
