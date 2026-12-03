@@ -130,3 +130,16 @@ Après configuration, connectez-vous à l'application, choisissez « Créer une
 application APK », renseignez le nom, package, prompt et logo, puis lancez le build.
 Suivez le résultat dans l'écran. Si le build échoue, ouvrez GitHub > Actions >
 Build Android APK pour lire le journal complet.
+
+
+MISE À JOUR IA ANDROID + DIAGNOSTIC GITHUB 403
+- Le générateur Android utilise désormais un brief produit/UX plus exigeant : interface premium, parcours métier cohérents, validations, états, persistance locale, interactions réellement câblées, synchronisation immédiate de l'interface et contrôle statique avant compilation.
+- Le temps réel local (interface et onglets/appareils locaux compatibles) ne remplace pas une synchronisation serveur. Le temps réel multi-utilisateur / multi-appareils nécessite un backend réellement configuré (par exemple Supabase), ses tables, ses règles RLS et ses identifiants publics côté client. Aucun secret privilégié ne doit être intégré dans l'APK.
+- Pour l'erreur « GitHub (403) : Resource not accessible by personal access token », ouvrez GitHub > Settings > Developer settings > Personal access tokens > votre token. Le token doit viser le compte propriétaire et le dépôt source exact.
+  * Dépôt source APK : Contents = Read and write ; Actions = Read and write ; Metadata = Read-only.
+  * Création de dépôts Website : Repository creation = Read and write (ou Administration = Read and write selon l'écran GitHub), puis Contents = Read and write sur les dépôts créés/sélectionnés.
+  * Pour un PAT classic, le scope « repo » est requis pour créer et écrire dans des dépôts privés et déclencher les workflows.
+  * Vérifiez aussi que GitHub Actions est activé dans le dépôt et que .github/workflows/build-android.yml est actif avec workflow_dispatch.
+- Après avoir modifié les permissions, enregistrez/régénérez le token si GitHub l'exige, puis remplacez uniquement le secret GITHUB_TOKEN dans Supabase > Edge Functions > Secrets. Ne partagez jamais ce token dans le chat, dans le code ou dans un dépôt.
+- La fonction Edge Function doit être redéployée après mise à jour : supabase functions deploy generate-and-deploy --project-ref uhlapuxghvatorchvqen
+- L'erreur 403 est désormais accompagnée d'un diagnostic selon l'endpoint bloqué (création de dépôt, écriture Contents ou lancement Actions).
