@@ -67,7 +67,10 @@ async function generateFiles(prompt: string, language: string, type: string) {
   if (!apiKey) throw new Error("Secret GEMINI_API_KEY absent dans Supabase > Edge Functions > Secrets.");
 
   const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
-  const systemPrompt = `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après le JSON. Respecte strictement le schéma fourni. Génère exactement trois fichiers : index.html, style.css et app.js. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`;
+  const isAndroidApp = type.toLowerCase().includes("android");
+  const systemPrompt = isAndroidApp
+    ? `Tu es un ingénieur mobile senior. Crée une application mobile-first complète destinée à être empaquetée avec Capacitor pour Android. Réponds UNIQUEMENT avec un objet JSON valide conforme au schéma. Génère exactement index.html, style.css et app.js. Crée une expérience d'application tactile (navigation mobile, écrans utiles, formulaires validés, états de chargement/erreur/vide, boutons fonctionnels, accessibilité et responsive). N'invente pas de backend distant, d'authentification réelle, de paiement réel ou de notifications push : lorsqu'une fonction exige un serveur ou des identifiants, fournis une interface claire et indique ce qui doit être configuré. N'inclus aucune clé API ni secret. Aucun framework nécessitant un build web. Langue : ${language}. Type : ${type}.`
+    : `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après le JSON. Respecte strictement le schéma fourni. Génère exactement trois fichiers : index.html, style.css et app.js. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`;
 
   const responseSchema = {
     type: "OBJECT",
@@ -400,7 +403,7 @@ async function requireUser(req: Request) {
   if (!user?.id) throw new Error("Utilisateur non authentifié.");
   return user;
 }
-function dbHeaders() { const key = Deno.env.get("APP_SERVICE_ROLE_KEY"); if (!key) throw new Error("Secret APP_SERVICE_ROLE_KEY manquant."); return { apikey:key, Authorization:`Bearer ${key}`, "Content-Type":"application/json", Prefer:"return=representation" }; }
+function dbHeaders() { const key = Deno.env.get("APP_SERVICE_ROLE_KEY"); if (!key) throw new Error("Secret APP_SERVICE_ROLE_KEY manquant."); return { apikey:key, "Content-Type":"application/json", Prefer:"return=representation" }; }
 async function dbRequest(path:string, init:RequestInit={}) { const base=Deno.env.get("SUPABASE_URL")||"https://uhlapuxghvatorchvqen.supabase.co"; const r=await fetch(`${base}/rest/v1/${path}`,{...init,headers:{...dbHeaders(),...(init.headers||{})}}); const raw=await r.text(); let data:any=null; try{data=raw?JSON.parse(raw):null}catch{} if(!r.ok) throw new Error(data?.message||data?.details||`Supabase Database HTTP ${r.status}: ${raw.slice(0,300)}`); return data; }
 async function ownedProject(userId:string, projectId:string) { const rows=await dbRequest(`projects?id=eq.${encodeURIComponent(projectId)}&owner_id=eq.${encodeURIComponent(userId)}&select=*`); if(!rows?.length) throw new Error("Projet introuvable ou vous n'en êtes pas propriétaire."); return rows[0]; }
 async function saveVersion(project:any, files:any[], userId:string) { await dbRequest("project_versions",{method:"POST",body:JSON.stringify({project_id:project.id,owner_id:userId,version:project.version||1,files})}); }
@@ -438,6 +441,47 @@ async function repairFiles(input:any[], report:string[], language:string="franç
 }
 
 async function waitDeployment(id:string) { const token=Deno.env.get("VERCEL_TOKEN"); const team=getTeamQuery(); for(let i=0;i<60;i++){ const r=await fetch(`https://api.vercel.com/v13/deployments/${encodeURIComponent(id)}${team}`,{headers:{Authorization:`Bearer ${token}`}}); const d=await r.json(); if(!r.ok)throw new Error(d?.error?.message||"Impossible de lire le déploiement Vercel."); if(d.readyState==="READY")return d; if(["ERROR","CANCELED"].includes(d.readyState))throw new Error(d.errorMessage||"Le déploiement Vercel a échoué."); await new Promise(resolve=>setTimeout(resolve,3000)); } throw new Error("Délai dépassé pendant le déploiement Vercel."); }
+
+
+
+async function generateAndroidLogo(appName:string, description:string) {
+  const apiKey=Deno.env.get('GEMINI_API_KEY'); if(!apiKey) throw new Error('Secret GEMINI_API_KEY manquant.');
+  const model=Deno.env.get('GEMINI_MODEL')||'gemini-3.8-flash';
+  const prompt=`Create a polished premium mobile app icon as pure SVG for the app named "${appName.slice(0,50)}". Context: ${description.slice(0,600)}. Output ONLY one self-contained SVG, viewBox 0 0 512 512, square icon, dark near-black background, neon emerald green accents, excellent legibility at small sizes. Use only SVG primitives: svg, defs, linearGradient, stop, rect, circle, path, polygon, line, text. No image, no script, no foreignObject, no external URLs, no filters, no comments, no markdown.`;
+  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0.7,maxOutputTokens:3000}})});
+  const raw=await response.text();let data:any={};try{data=raw?JSON.parse(raw):{}}catch{throw new Error('Réponse Gemini illisible pour le logo.')};if(!response.ok)throw new Error(data?.error?.message||`Gemini HTTP ${response.status}`);
+  let svg=String(data?.candidates?.[0]?.content?.parts?.map((x:any)=>x.text||'').join('')||'').replace(/```(?:svg|xml)?/gi,'').replace(/```/g,'').trim();
+  const match=svg.match(/<svg[\s\S]*?<\/svg>/i);if(!match)throw new Error('Gemini n’a pas retourné un SVG valide. Réessayez.');svg=match[0];
+  svg=svg.replace(/<!--[\s\S]*?-->/g,'').replace(/<script[\s\S]*?<\/script>/gi,'').replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi,'').replace(/\s+on[a-z]+\s*=\s*(["']).*?\1/gi,'').replace(/\s+(?:href|xlink:href)\s*=\s*(["'])(?!#).*?\1/gi,'');
+  if(svg.length>12000||!/^<svg\b/i.test(svg))throw new Error('Le logo généré est trop volumineux ou invalide.');
+  return svg;
+}
+
+async function createAndroidBuild(userId:string, body:any) {
+  const appName=String(body.appName||'').trim(); const packageId=String(body.packageId||'').trim(); const prompt=String(body.prompt||'').trim();
+  if(appName.length<2||appName.length>50) throw new Error("Le nom de l'application doit contenir entre 2 et 50 caractères.");
+  if(!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,5}$/.test(packageId)) throw new Error("Identifiant Android invalide. Exemple : com.exemple.application");
+  if(prompt.length<20||prompt.length>30000) throw new Error("La description doit contenir entre 20 et 30000 caractères.");
+  const owner= Deno.env.get('GITHUB_BUILD_OWNER'); const repo= Deno.env.get('GITHUB_BUILD_REPO'); const token=Deno.env.get('GITHUB_TOKEN');
+  if(!owner||!repo||!token) throw new Error('Configuration APK manquante : ajoutez GITHUB_BUILD_OWNER et GITHUB_BUILD_REPO dans les Secrets Supabase, et vérifiez GITHUB_TOKEN.');
+  const language=String(body.language||'Français').slice(0,40);
+  const system=`Tu es un développeur mobile senior. Génère une application mobile web complète destinée à être empaquetée avec Capacitor dans Android. Retourne uniquement un JSON strict avec exactement index.html, style.css et app.js. Interface mobile-first, navigation tactile, pages/fonctions cohérentes avec le prompt, gestion des états vides, validation des formulaires, accessibilité, sans API keys ni secrets. N'invente pas de backend distant: si une fonction nécessite serveur/paiement/notifications, crée une interface clairement indiquée comme nécessitant une configuration. Langue ${language}. Application: ${appName}. Package: ${packageId}. Demande: ${prompt}`;
+  const files=await generateFiles(system,language,'Application Android mobile');
+  const buildId=crypto.randomUUID(); const projectPath=`apk-projects/${buildId}`;
+  const logo=String(body.logo||''); let logoSvg='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="100" fill="#07110d"/><path d="M256 60 315 197 452 256 315 315 256 452 197 315 60 256 197 197Z" fill="#39ff14"/></svg>';
+  if(logo.startsWith('data:image/svg+xml')) { try { const encoded=logo.split(',')[1]||''; logoSvg=decodeURIComponent(escape(atob(encoded))); } catch { /* keep safe default icon */ } }
+  const html=files.find(f=>f.file==='index.html')!.data;
+  const logoData=logo.startsWith('data:image/')&&!logo.startsWith('data:image/svg+xml')?logo:'';
+  const packageJson={name:slugify(appName)||'android-app',version:'1.0.0',private:true,scripts:{},dependencies:{'@capacitor/core':'^7.4.3'},devDependencies:{'@capacitor/cli':'^7.4.3','@capacitor/android':'^7.4.3','@capacitor/assets':'^3.0.5','sharp':'^0.34.3'}};
+  const capConfig={appId:packageId,appName,webDir:'www',server:{androidScheme:'https'},android:{allowMixedContent:false}};
+  const all:any[]=[{file:`${projectPath}/package.json`,data:JSON.stringify(packageJson,null,2)},{file:`${projectPath}/capacitor.config.json`,data:JSON.stringify(capConfig,null,2)},{file:`${projectPath}/www/index.html`,data:html.replace(/<link[^>]+href=["']style\.css["'][^>]*>/i,'').replace(/<script[^>]+src=["']app\.js["'][^>]*><\/script>/i,'')},{file:`${projectPath}/www/style.css`,data:files.find(f=>f.file==='style.css')!.data},{file:`${projectPath}/www/app.js`,data:files.find(f=>f.file==='app.js')!.data},{file:`${projectPath}/www/assets/logo.svg`,data:logoSvg},{file:`${projectPath}/resources/icon.svg`,data:logoSvg}];
+  if(logoData) all.push({file:`${projectPath}/www/assets/user-logo-data.txt`,data:logoData});
+  for(const file of all){const path=`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${file.file.split('/').map(encodeURIComponent).join('/')}`;let old:any=null;try{old=await githubRequest(path,token)}catch{}await githubRequest(path,token,{method:'PUT',body:JSON.stringify({message:`Add Android app build ${buildId}`,content:base64EncodeUtf8(file.data),branch:'main',...(old?.sha?{sha:old.sha}:{})})});}
+  await dbRequest('app_builds',{method:'POST',body:JSON.stringify({id:buildId,owner_id:userId,app_name:appName,package_id:packageId,status:'queued'})});
+  const dispatch=await githubRequest(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/build-android.yml/dispatches`,token,{method:'POST',body:JSON.stringify({ref:'main',inputs:{build_id:buildId,project_path:projectPath}})});
+  await dbRequest(`app_builds?id=eq.${encodeURIComponent(buildId)}`,{method:'PATCH',body:JSON.stringify({status:'building',updated_at:new Date().toISOString()})});
+  return {ok:true,buildId,status:'building',message:'Projet Android envoyé à GitHub Actions.'};
+}
 
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -558,6 +602,28 @@ serve(async (req: Request) => {
       return json({ok:true,files,url:publicUrl,version:nextVersion,deploymentId:deployment.id});
     }
 
+    if (action === "generate-apk-logo") {
+      const appName=String(body.appName||'').trim(); if(appName.length<2) throw new Error('Nom de l’application requis pour créer le logo.');
+      const svg=await generateAndroidLogo(appName,String(body.description||''));
+      return json({ok:true,svg});
+    }
+    if (action === "generate-apk") {
+      const result=await createAndroidBuild(user.id,body);
+      return json(result,202);
+    }
+    if (action === "get-apk-build") {
+      const buildId=String(body.buildId||'');
+      const rows=await dbRequest(`app_builds?id=eq.${encodeURIComponent(buildId)}&owner_id=eq.${encodeURIComponent(user.id)}&select=*`);
+      if(!rows?.length) throw new Error('Build introuvable ou accès refusé.');
+      const row=rows[0]; let downloadUrl=null;
+      if(row.status==='success'&&row.storage_path){
+        const base=Deno.env.get('SUPABASE_URL')||'https://uhlapuxghvatorchvqen.supabase.co';
+        const signed=await fetch(`${base}/storage/v1/object/sign/generated-apks/${row.storage_path}`,{method:'POST',headers:dbHeaders(),body:JSON.stringify({expiresIn:3600})});
+        const signedData=await signed.json(); if(!signed.ok) throw new Error(signedData?.message||'Impossible de créer le lien privé de téléchargement APK.');
+        downloadUrl=signedData.signedURL?.startsWith('http')?signedData.signedURL:`${base}/storage/v1${signedData.signedURL}`;
+      }
+      return json({ok:true,status:row.status,download_url:downloadUrl,file_size:row.file_size,error_message:row.error_message,app_name:row.app_name});
+    }
     if (action === "status") {
       const result = await getDeploymentStatus(String(body.deploymentId || ""));
       return json({ ok: true, ...result });
