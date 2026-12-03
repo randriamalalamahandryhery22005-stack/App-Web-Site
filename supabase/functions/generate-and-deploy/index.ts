@@ -129,7 +129,7 @@ async function generateFiles(prompt: string, language: string, type: string) {
       .join("") || "";
 
     if (candidate?.finishReason === "MAX_TOKENS") {
-      lastIssue = "Gemini a tronqué la génération car la limite de sortie a été atteinte.";
+      lastIssue = "Gemini a tronqué la génération (MAX_TOKENS). Réduisez la demande ou augmentez la limite de sortie.";
       console.error("Gemini MAX_TOKENS, tentative:", attempt + 1);
       continue;
     }
@@ -147,11 +147,11 @@ async function generateFiles(prompt: string, language: string, type: string) {
       return validateFiles(parsed?.files);
     } catch (error) {
       lastIssue = error instanceof Error ? error.message : "JSON Gemini invalide.";
-      console.error("JSON Gemini invalide, tentative:", attempt + 1, "finishReason:", candidate?.finishReason, "détail:", lastIssue, "début:", content.slice(0, 350));
+      console.error("JSON Gemini invalide, tentative:", attempt + 1, "finishReason:", candidate?.finishReason, "détail:", lastIssue, "longueur:", content.length, "début:", content.slice(0, 1200));
     }
   }
 
-  throw new Error(`${lastIssue} Gemini n'a pas fourni les trois fichiers dans un JSON valide après deux tentatives. Vérifiez les logs Edge Function et le secret GEMINI_MODEL (gemini-2.5-flash recommandé).`);
+  throw new Error(`[GEMINI_JSON_FIX_V2] ${lastIssue} Gemini n'a pas fourni les trois fichiers dans un JSON valide après deux tentatives. Ouvrez Supabase > Edge Functions > generate-and-deploy > Logs. Si ce marqueur n'apparaît pas dans l'erreur, la nouvelle Edge Function n'a pas été déployée.`);
 }
 
 function validateFiles(input: any) {
@@ -169,69 +169,149 @@ function validateFiles(input: any) {
   return files;
 }
 
-async function uploadAndCreateDeployment(projectName: string, inputFiles: any[]) {
-  const token = Deno.env.get("VERCEL_TOKEN");
-  if (!token) throw new Error("Secret VERCEL_TOKEN absent dans Supabase > Edge Functions > Secrets.");
+function base64EncodeUtf8(value: string) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
 
-  const files = validateFiles(inputFiles);
-  const teamQuery = getTeamQuery();
-  const uploaded: { file: string; sha: string; size: number }[] = [];
-
-  for (const file of files) {
-    const bytes = new TextEncoder().encode(file.data);
-    const digest = await crypto.subtle.digest("SHA-1", bytes);
-    const sha = Array.from(new Uint8Array(digest))
-      .map((byte) => byte.toString(16).padStart(2, "0")).join("");
-
-    const uploadResponse = await fetch(`https://api.vercel.com/v2/files${teamQuery}`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/octet-stream",
-        "x-vercel-digest": sha
-      },
-      body: bytes
-    });
-
-    if (!uploadResponse.ok && uploadResponse.status !== 409) {
-      const detail = (await uploadResponse.text()).slice(0, 500);
-      throw new Error(`Échec du transfert du fichier ${file.file} vers Vercel (${uploadResponse.status}) : ${detail}`);
+async function githubRequest(path: string, token: string, init: RequestInit = {}) {
+  const response = await fetch(`https://api.github.com${path}`, {
+    ...init,
+    headers: {
+      "Authorization": `Bearer ${token}`,
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Content-Type": "application/json",
+      ...(init.headers || {})
     }
-    uploaded.push({ file: file.file, sha, size: bytes.byteLength });
+  });
+  const raw = await response.text();
+  let data: any = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { /* keep empty response */ }
+  if (!response.ok) {
+    const detail = data?.message || raw.slice(0, 500) || `GitHub HTTP ${response.status}`;
+    throw new Error(`GitHub (${response.status}) : ${detail}`);
+  }
+  return data;
+}
+
+async function createGithubRepository(projectName: string, inputFiles: any[]) {
+  const token = Deno.env.get("GITHUB_TOKEN");
+  if (!token) throw new Error("Secret GITHUB_TOKEN absent. Ajoutez un Personal Access Token GitHub avec les droits de création de dépôt et Contents: Read and write dans Supabase > Edge Functions > Secrets.");
+
+  const user = await githubRequest("/user", token);
+  const owner = String(user?.login || "");
+  if (!owner) throw new Error("Impossible d'identifier le compte GitHub lié au GITHUB_TOKEN.");
+
+  const random = Array.from(crypto.getRandomValues(new Uint8Array(3)))
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const repoName = `${projectName}-${random}`.slice(0, 95);
+  const repo = await githubRequest("/user/repos", token, {
+    method: "POST",
+    body: JSON.stringify({
+      name: repoName,
+      description: `Site web ${projectName} généré automatiquement`,
+      private: true,
+      auto_init: true
+    })
+  });
+
+  const branch = String(repo?.default_branch || "main");
+  const files = validateFiles(inputFiles);
+  for (const file of files) {
+    await githubRequest(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodeURIComponent(file.file)}`, token, {
+      method: "PUT",
+      body: JSON.stringify({
+        message: `Add ${file.file} for ${projectName}`,
+        content: base64EncodeUtf8(file.data),
+        branch
+      })
+    });
   }
 
-  const deployResponse = await fetch(
-    `https://api.vercel.com/v13/deployments${teamQuery}${teamQuery ? "&" : "?"}skipAutoDetectionConfirmation=1`,
-    {
+  console.log("GitHub repository created and files committed:", `${owner}/${repoName}`);
+  return {
+    owner,
+    repo: repoName,
+    fullName: `${owner}/${repoName}`,
+    htmlUrl: repo.html_url,
+    branch
+  };
+}
+
+async function createVercelProjectFromGithub(projectName: string, github: { fullName: string; repo: string }) {
+  const token = Deno.env.get("VERCEL_TOKEN");
+  if (!token) throw new Error("Secret VERCEL_TOKEN absent dans Supabase > Edge Functions > Secrets.");
+  const teamQuery = getTeamQuery();
+
+  // Try to preserve the exact public name first. If it is already taken in this
+  // Vercel account, use the unique GitHub repository suffix as a fallback.
+  const repoSuffix = github.repo.slice(-6);
+  const candidateNames = [projectName, `${projectName}-${repoSuffix}`.slice(0, 60)];
+  let lastStatus = 0;
+  let lastDetail = "";
+
+  for (const candidateName of [...new Set(candidateNames)]) {
+    const response = await fetch(`https://api.vercel.com/v11/projects${teamQuery}`, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${token}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        name: projectName,
-        files: uploaded,
-        projectSettings: { framework: null },
-        target: "production"
+        name: candidateName,
+        framework: null,
+        gitRepository: { type: "github", repo: github.fullName }
       })
+    });
+    const raw = await response.text();
+    let result: any;
+    try { result = raw ? JSON.parse(raw) : {}; } catch {
+      throw new Error(`Réponse Vercel illisible lors de la création du projet (${response.status}).`);
     }
-  );
 
-  const raw = await deployResponse.text();
-  let result: any;
-  try { result = JSON.parse(raw); } catch { throw new Error(`Réponse Vercel illisible (${deployResponse.status}).`); }
+    if (response.ok) {
+      if (!result?.id) throw new Error("Vercel a créé une réponse sans identifiant de projet.");
+      console.log("Vercel project connected to GitHub:", result.name, github.fullName, result.id);
+      return result;
+    }
 
-  if (!deployResponse.ok) {
-    const detail = result?.error?.message || result?.message || `Erreur Vercel ${deployResponse.status}`;
-    throw new Error(detail);
+    lastStatus = response.status;
+    lastDetail = result?.error?.message || result?.message || `Erreur Vercel ${response.status}`;
+    const isNameConflict = response.status === 409 || /already exists|already in use|name.*taken|project.*exists/i.test(lastDetail);
+    if (candidateName === projectName && isNameConflict) continue;
+
+    if (response.status === 403 || /permission|create a project|forbidden/i.test(lastDetail)) {
+      throw new Error(`Les fichiers sont bien enregistrés dans GitHub (${github.fullName}), mais Vercel refuse de créer le projet : ${lastDetail}. Vérifiez que le VERCEL_TOKEN appartient au bon compte/Team et que ce compte a le droit Create Project. Vérifiez aussi que l'application GitHub de Vercel a accès à ce dépôt privé.`);
+    }
+    throw new Error(`Vercel (${response.status}) : ${lastDetail}. Vérifiez que l'intégration GitHub de Vercel est installée et autorisée pour le dépôt ${github.fullName}.`);
   }
-  if (!result.id || !result.url) {
-    throw new Error("Vercel n'a pas retourné les informations du déploiement.");
-  }
+
+  throw new Error(`Impossible de créer le projet Vercel (${lastStatus}) : ${lastDetail}. Essayez un autre nom public.`);
+}
+
+async function uploadAndCreateDeployment(projectName: string, inputFiles: any[]) {
+  // Flow: generate -> create a dedicated private GitHub repository -> commit the
+  // three generated files -> connect that repository to a new Vercel project.
+  const github = await createGithubRepository(projectName, inputFiles);
+  const project = await createVercelProjectFromGithub(projectName, github);
+  const deployedName = String(project.name || projectName);
+  const publicUrl = `https://${deployedName}.vercel.app`;
+
   return {
-    deploymentId: result.id,
-    url: `https://${result.url}`,
-    readyState: result.readyState || result.status || "QUEUED"
+    // The frontend polls this project id; getDeploymentStatus resolves its latest
+    // Git-triggered production deployment on every poll.
+    deploymentId: project.id,
+    projectId: project.id,
+    projectName: deployedName,
+    url: publicUrl,
+    githubUrl: github.htmlUrl,
+    readyState: "QUEUED"
   };
 }
 
@@ -239,11 +319,44 @@ async function getDeploymentStatus(deploymentId: string) {
   const token = Deno.env.get("VERCEL_TOKEN");
   if (!token) throw new Error("Secret VERCEL_TOKEN absent dans Supabase.");
   if (!deploymentId || !/^[a-zA-Z0-9_-]{5,150}$/.test(deploymentId)) {
-    throw new Error("Identifiant de déploiement invalide.");
+    throw new Error("Identifiant de déploiement/projet invalide.");
+  }
+
+  const teamQuery = getTeamQuery();
+  // A Git-connected project id starts with prj_. Vercel creates its deployment
+  // asynchronously after the GitHub repository is connected.
+  if (deploymentId.startsWith("prj_")) {
+    const listResponse = await fetch(
+      `https://api.vercel.com/v6/deployments?projectId=${encodeURIComponent(deploymentId)}&limit=1&target=production${teamQuery ? `&${teamQuery.slice(1)}` : ""}`,
+      { headers: { "Authorization": `Bearer ${token}` } }
+    );
+    const listRaw = await listResponse.text();
+    let list: any;
+    try { list = listRaw ? JSON.parse(listRaw) : {}; } catch { throw new Error(`Réponse de liste des déploiements Vercel illisible (${listResponse.status}).`); }
+    if (!listResponse.ok) {
+      throw new Error(list?.error?.message || `Impossible de rechercher le déploiement GitHub dans Vercel (${listResponse.status}).`);
+    }
+    const deployment = Array.isArray(list?.deployments) ? list.deployments[0] : null;
+    if (!deployment) {
+      return { readyState: "QUEUED", url: null, errorMessage: null };
+    }
+    const state = deployment.readyState || deployment.state || deployment.status || "BUILDING";
+    const productionAlias = Array.isArray(deployment.alias) && deployment.alias.length
+      ? deployment.alias[0]
+      : null;
+    const rawDeploymentUrl = productionAlias || deployment.url;
+    const deploymentUrl = rawDeploymentUrl
+      ? (String(rawDeploymentUrl).startsWith("http") ? rawDeploymentUrl : `https://${rawDeploymentUrl}`)
+      : null;
+    return {
+      readyState: state,
+      url: deploymentUrl,
+      errorMessage: deployment.errorMessage || deployment.error?.message || deployment.error?.msg || deployment.errorCode || null
+    };
   }
 
   const response = await fetch(
-    `https://api.vercel.com/v13/deployments/${encodeURIComponent(deploymentId)}${getTeamQuery()}`,
+    `https://api.vercel.com/v13/deployments/${encodeURIComponent(deploymentId)}${teamQuery}`,
     { headers: { "Authorization": `Bearer ${token}` } }
   );
   const raw = await response.text();
@@ -252,7 +365,6 @@ async function getDeploymentStatus(deploymentId: string) {
   if (!response.ok) {
     throw new Error(result?.error?.message || `Impossible de vérifier le déploiement (${response.status}).`);
   }
-
   const readyState = result.readyState || result.status || "BUILDING";
   const aliasUrl = Array.isArray(result.alias) && result.alias.length ? result.alias[0] : null;
   const deploymentUrl = aliasUrl || result.url;
