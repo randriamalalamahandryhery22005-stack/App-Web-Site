@@ -430,6 +430,24 @@ serve(async (req: Request) => {
       const versions = await dbRequest(`project_versions?project_id=eq.${encodeURIComponent(project.id)}&owner_id=eq.${encodeURIComponent(user.id)}&select=id,version,created_at&order=version.desc`);
       return json({ok:true,versions});
     }
+    if (action === "restore-version") {
+      const project = await ownedProject(user.id, String(body.projectId || ""));
+      const versionId = String(body.versionId || "");
+      if (!versionId) throw new Error("Version à restaurer manquante.");
+      const rows = await dbRequest(`project_versions?id=eq.${encodeURIComponent(versionId)}&project_id=eq.${encodeURIComponent(project.id)}&owner_id=eq.${encodeURIComponent(user.id)}&select=id,version,files`);
+      if (!rows?.length) throw new Error("Version introuvable ou accès refusé.");
+      const restoredFiles = validateFiles(rows[0].files);
+      await saveVersion(project, validateFiles(project.files), user.id);
+      await updateGithubFiles(project, restoredFiles);
+      const deployment = await deployExistingProject(project, restoredFiles);
+      const nextVersion = Number(project.version || 1) + 1;
+      const publicUrl = project.public_url || `https://${project.vercel_name}.vercel.app`;
+      await dbRequest(`projects?id=eq.${encodeURIComponent(project.id)}&owner_id=eq.${encodeURIComponent(user.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ files: restoredFiles, version: nextVersion, public_url: publicUrl, updated_at: new Date().toISOString() })
+      });
+      return json({ ok: true, files: restoredFiles, url: publicUrl, version: nextVersion, deploymentId: deployment.id, restoredFromVersion: rows[0].version });
+    }
     if (action === "check") {
       const githubToken = Deno.env.get("GITHUB_TOKEN");
       const vercelToken = Deno.env.get("VERCEL_TOKEN");
