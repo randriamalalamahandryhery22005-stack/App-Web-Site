@@ -1,5 +1,5 @@
-const SUPABASE_URL = "https://gmsimfthzqrmlpvjbctz.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_4Z5nOW2zjMXV60p2Wl44Sg_IwI-F5ao";
+const SUPABASE_URL = "https://uhlapuxghvatorchvqen.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_uwhJkHPZxIzk-GKQ6pCWXQ_OXwVJj0";
 
 const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);

@@ -4,7 +4,7 @@ CONTENU
 - index.html : interface de création et publication
 - style.css : interface responsive
 - app.js : appel Supabase, affichage du traitement, modification du nom avant publication
-- supabase/functions/generate-and-deploy/index.ts : génération OpenAI, upload Vercel et vérification du statut
+- supabase/functions/generate-and-deploy/index.ts : génération Google Gemini 2.5 Flash, upload Vercel et vérification du statut
 - supabase/config.toml : configuration de la fonction
 
 1. METTRE À JOUR LE SITE VERCEL
@@ -14,31 +14,31 @@ CONTENU
 
 2. VÉRIFIER LES SECRETS SUPABASE
 Supabase > Project > Edge Functions > Secrets :
-- OPENAI_API_KEY = votre clé API OpenAI secrète
-- VERCEL_TOKEN = votre token Vercel secret
-- OPENAI_MODEL = gpt-4.1-mini
-- VERCEL_TEAM_ID = facultatif, uniquement si vous déployez dans une équipe Vercel
+- GEMINI_API_KEY = votre clé API Google Gemini (secret)
+- GEMINI_MODEL = gemini-2.5-flash
+- VERCEL_TOKEN = votre token Vercel (secret)
+- VERCEL_TEAM_ID = identifiant de votre équipe Vercel ; laissez-le vide si vous utilisez un compte personnel
 
-Ne mettez jamais OPENAI_API_KEY ou VERCEL_TOKEN dans app.js, HTML ou GitHub.
+Ne mettez jamais GEMINI_API_KEY ou VERCEL_TOKEN dans app.js, HTML ou GitHub. Ces deux valeurs doivent rester dans les secrets Supabase.
 
 3. DÉPLOYER / METTRE À JOUR LA FONCTION
 Pour le déploiement automatique GitHub Actions, ajoutez ces deux secrets dans
 GitHub > Repository > Settings > Secrets and variables > Actions :
 - SUPABASE_ACCESS_TOKEN = token personnel Supabase (Account > Access Tokens)
-- SUPABASE_PROJECT_ID = project ref Supabase (ici : gmsimfthzqrmlpvjbctz)
+- SUPABASE_PROJECT_ID = project ref Supabase (ici : uhlapuxghvatorchvqen)
 
 Ensuite ouvrez GitHub > Actions > Deploy Supabase Function > Run workflow.
 Le workflow dia manao deploy amin'ny --no-verify-jwt sy --use-api.
 
 La méthode manuelle avec Supabase CLI est :
   supabase login
-  supabase link --project-ref gmsimfthzqrmlpvjbctz
+  supabase link --project-ref uhlapuxghvatorchvqen
   supabase functions deploy generate-and-deploy --no-verify-jwt
 
 Le fichier supabase/config.toml contient aussi verify_jwt = false. Après chaque modification de index.ts, redéployez la fonction.
 
 4. FONCTIONNEMENT
-- Cliquez sur « Créer mon site » : OpenAI génère index.html, style.css et app.js.
+- Cliquez sur « Créer mon site » : Gemini 2.5 Flash génère index.html, style.css et app.js.
 - Une fois la création terminée, une zone de publication apparaît.
 - Modifiez le nom public avant de publier. Le lien aura la forme https://nom-choisi.vercel.app.
 - Cliquez sur « Publier mon site maintenant ».
@@ -47,12 +47,12 @@ Le fichier supabase/config.toml contient aussi verify_jwt = false. Après chaque
 
 5. SI ÇA NE FONCTIONNE PAS
 - 401 / 403 Supabase : redéployez la fonction avec --no-verify-jwt et vérifiez supabase/config.toml.
-- Erreur OpenAI : vérifiez OPENAI_API_KEY, la facturation / les crédits API et le nom du modèle.
+- Erreur Gemini : vérifiez GEMINI_API_KEY, les quotas / la facturation API et GEMINI_MODEL=gemini-2.5-flash.
 - Erreur Vercel 403 : vérifiez que VERCEL_TOKEN appartient au bon compte et dispose des autorisations de déploiement.
 - Erreur nom déjà utilisé / projet existant : essayez un autre nom public.
 - Erreur Vercel 402 : vérifiez les limites, la facturation et les conditions du compte Vercel.
 - Si le site reste en cours : consultez le déploiement correspondant dans Vercel > Deployments.
 
 IMPORTANT — SÉCURITÉ
-Cette version de démonstration désactive la vérification JWT pour permettre l'appel avec la clé publishable depuis le navigateur. Cela signifie que l'endpoint peut être appelé publiquement et entraîner des frais OpenAI ou des déploiements Vercel non autorisés.
+Cette version de démonstration désactive la vérification JWT pour permettre l'appel avec la clé publishable depuis le navigateur. Cela signifie que l'endpoint peut être appelé publiquement et entraîner des frais Gemini ou des déploiements Vercel non autorisés.
 Avant de mettre le service à la disposition de tous, ajoutez une authentification Supabase, une limitation de requêtes par utilisateur, des quotas et une validation côté serveur. Ne partagez jamais vos tokens.
