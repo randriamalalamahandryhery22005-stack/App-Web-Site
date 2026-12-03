@@ -1,27 +1,50 @@
-ATELIER IA — INSTALLATION
+ATELIER IA — VERSION CORRIGÉE
 
-1. Frontend
-Importez index.html, style.css et app.js dans un dépôt GitHub, puis importez ce dépôt dans Vercel.
-Framework : Other. Build command : vide. Output directory : . (racine).
+CONTENU
+- index.html : interface de création et publication
+- style.css : interface responsive
+- app.js : appel Supabase, affichage du traitement, modification du nom avant publication
+- supabase/functions/generate-and-deploy/index.ts : génération OpenAI, upload Vercel et vérification du statut
+- supabase/config.toml : configuration de la fonction
 
-2. Secrets Supabase
-Dans Supabase > Edge Functions > Secrets, ajoutez :
-OPENAI_API_KEY = votre clé API OpenAI
-VERCEL_TOKEN = votre token Vercel
-OPENAI_MODEL = gpt-4.1-mini (facultatif)
-VERCEL_TEAM_ID = identifiant équipe Vercel (facultatif)
+1. METTRE À JOUR LE SITE VERCEL
+1) Remplacez les anciens index.html, style.css et app.js par ceux de ce dossier dans votre dépôt GitHub.
+2) Vérifiez que le dossier publié par Vercel contient ces trois fichiers à la racine.
+3) Faites un commit / push. Vercel redéploiera le site.
 
-Ne placez jamais OPENAI_API_KEY ou VERCEL_TOKEN dans le frontend.
+2. VÉRIFIER LES SECRETS SUPABASE
+Supabase > Project > Edge Functions > Secrets :
+- OPENAI_API_KEY = votre clé API OpenAI secrète
+- VERCEL_TOKEN = votre token Vercel secret
+- OPENAI_MODEL = gpt-4.1-mini
+- VERCEL_TEAM_ID = facultatif, uniquement si vous déployez dans une équipe Vercel
 
-3. Déploiement de la fonction
-Avec Supabase CLI :
-supabase login
-supabase link --project-ref gmsimfthzqrmlpvjbctz
-supabase functions deploy generate-and-deploy --no-verify-jwt
+Ne mettez jamais OPENAI_API_KEY ou VERCEL_TOKEN dans app.js, HTML ou GitHub.
 
-4. Utilisation
-Ouvrez l'application, décrivez votre site et cliquez sur Générer.
-La fonction demande le code à OpenAI puis l'envoie à Vercel.
+3. DÉPLOYER / METTRE À JOUR LA FONCTION
+La méthode recommandée est Supabase CLI :
+  supabase login
+  supabase link --project-ref gmsimfthzqrmlpvjbctz
+  supabase functions deploy generate-and-deploy --no-verify-jwt
 
-IMPORTANT
-Cette version de démonstration autorise l'appel de la fonction sans connexion utilisateur. Avant une ouverture publique, ajoutez Supabase Auth, des quotas par utilisateur, une limitation de débit et une validation stricte des demandes afin d'éviter l'utilisation abusive de vos crédits OpenAI et Vercel. Vérifiez également les limites et conditions des comptes OpenAI et Vercel.
+Le fichier supabase/config.toml contient aussi verify_jwt = false. Après chaque modification de index.ts, redéployez la fonction.
+
+4. FONCTIONNEMENT
+- Cliquez sur « Créer mon site » : OpenAI génère index.html, style.css et app.js.
+- Une fois la création terminée, une zone de publication apparaît.
+- Modifiez le nom public avant de publier. Le lien aura la forme https://nom-choisi.vercel.app.
+- Cliquez sur « Publier mon site maintenant ».
+- L'écran affiche « En cours de traitement » et vérifie l'état réel du déploiement Vercel.
+- Le lien public s'affiche lorsque Vercel indique READY.
+
+5. SI ÇA NE FONCTIONNE PAS
+- 401 / 403 Supabase : redéployez la fonction avec --no-verify-jwt et vérifiez supabase/config.toml.
+- Erreur OpenAI : vérifiez OPENAI_API_KEY, la facturation / les crédits API et le nom du modèle.
+- Erreur Vercel 403 : vérifiez que VERCEL_TOKEN appartient au bon compte et dispose des autorisations de déploiement.
+- Erreur nom déjà utilisé / projet existant : essayez un autre nom public.
+- Erreur Vercel 402 : vérifiez les limites, la facturation et les conditions du compte Vercel.
+- Si le site reste en cours : consultez le déploiement correspondant dans Vercel > Deployments.
+
+IMPORTANT — SÉCURITÉ
+Cette version de démonstration désactive la vérification JWT pour permettre l'appel avec la clé publishable depuis le navigateur. Cela signifie que l'endpoint peut être appelé publiquement et entraîner des frais OpenAI ou des déploiements Vercel non autorisés.
+Avant de mettre le service à la disposition de tous, ajoutez une authentification Supabase, une limitation de requêtes par utilisateur, des quotas et une validation côté serveur. Ne partagez jamais vos tokens.

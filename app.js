@@ -1,44 +1,188 @@
 const SUPABASE_URL = "https://gmsimfthzqrmlpvjbctz.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_4Z5nOW2zjMXV60p2Wl44Sg_IwI-F5ao";
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-const promptInput = document.getElementById("prompt");
-const generateBtn = document.getElementById("generate");
-promptInput.addEventListener("input", () => document.getElementById("count").textContent = promptInput.value.length);
-function slugify(text) {
-  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "mon-site";
+
+const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const $ = (id) => document.getElementById(id);
+
+let generatedFiles = null;
+let statusTimer = null;
+
+$("prompt").addEventListener("input", () => $("count").textContent = $("prompt").value.length);
+
+function slugify(value) {
+  return String(value || "").toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
 }
-generateBtn.addEventListener("click", async () => {
-  const prompt = promptInput.value.trim();
-  const siteName = document.getElementById("siteName").value;
-  const language = document.getElementById("language").value;
-  const type = document.getElementById("type").value;
-  const loading = document.getElementById("loading");
-  const error = document.getElementById("error");
-  const result = document.getElementById("result");
-  error.classList.add("hidden"); result.classList.add("hidden");
-  if (prompt.length < 20) {
-    error.textContent = "Veuillez décrire votre projet plus précisément (20 caractères minimum).";
-    error.classList.remove("hidden"); return;
+
+function showError(message) {
+  $("error").textContent = message;
+  $("error").classList.remove("hidden");
+}
+function clearError() {
+  $("error").textContent = "";
+  $("error").classList.add("hidden");
+}
+function setProgress(title, message, moving = true, width = "25%") {
+  $("progress").classList.remove("hidden");
+  $("progressTitle").textContent = title;
+  $("progressText").textContent = message;
+  $("progressBar").classList.toggle("moving", moving);
+  $("progressBar").style.width = width;
+}
+function hideProgress() {
+  $("progress").classList.add("hidden");
+  $("progressBar").classList.remove("moving");
+}
+async function callFunction(payload) {
+  const { data, error } = await client.functions.invoke("generate-and-deploy", { body: payload });
+  if (error) {
+    let detail = error.message || "Erreur de communication avec Supabase.";
+    try {
+      if (error.context && typeof error.context.json === "function") {
+        const body = await error.context.json();
+        if (body && body.error) detail = body.error;
+      }
+    } catch (_) {}
+    throw new Error(detail + " Vérifiez le déploiement de la fonction Supabase et ses secrets.");
   }
-  generateBtn.disabled = true; loading.classList.remove("hidden");
+  if (!data) throw new Error("Réponse vide du serveur Supabase.");
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+$("generate").addEventListener("click", async () => {
+  clearError();
+  $("result").classList.add("hidden");
+  $("publishPanel").classList.add("hidden");
+  generatedFiles = null;
+
+  const prompt = $("prompt").value.trim();
+  if (prompt.length < 20) {
+    showError("Veuillez décrire votre projet plus précisément (20 caractères minimum).");
+    return;
+  }
+
+  $("generate").disabled = true;
+  setProgress("En cours de traitement", "Étape 1/2 : l'IA analyse votre demande et construit les fichiers du site...", true, "20%");
+  let progressMessages = [
+    "L'IA analyse votre projet et prépare la structure du site...",
+    "Création de la mise en page et du design responsive...",
+    "Préparation des fonctionnalités et des fichiers du site...",
+    "Finalisation du code. Encore un instant..."
+  ];
+  let messageIndex = 0;
+  const messageInterval = setInterval(() => {
+    if (!$("progress").classList.contains("hidden")) {
+      messageIndex = Math.min(messageIndex + 1, progressMessages.length - 1);
+      $("progressText").textContent = "Étape 1/2 : " + progressMessages[messageIndex];
+    }
+  }, 6500);
+
   try {
-    const { data, error: functionError } = await supabase.functions.invoke("generate-and-deploy", {
-      body: { prompt, projectName: slugify(siteName || prompt.slice(0, 40)), language, type }
+    const data = await callFunction({
+      action: "generate",
+      prompt,
+      language: $("language").value,
+      type: $("type").value
     });
-    if (functionError) throw new Error(functionError.message || "Erreur de la fonction Supabase.");
-    if (!data?.url) throw new Error(data?.error || "Impossible de publier le site.");
-    const link = document.getElementById("siteLink");
-    link.href = data.url; link.textContent = data.url;
-    result.classList.remove("hidden"); result.scrollIntoView({behavior:"smooth"});
+    if (!Array.isArray(data.files) || data.files.length !== 3) {
+      throw new Error("L'IA n'a pas retourné les trois fichiers nécessaires. Réessayez.");
+    }
+    generatedFiles = data.files;
+    const suggested = slugify($("siteName").value) || slugify(prompt.slice(0, 40)) || "mon-site";
+    $("finalProjectName").value = suggested;
+    setProgress("Création terminée", "Les fichiers sont prêts. Vous pouvez maintenant modifier le nom public du site avant de le publier.", false, "50%");
+    $("progress").querySelector(".spinner").style.display = "none";
+    $("publishPanel").classList.remove("hidden");
+    $("publishPanel").scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (err) {
-    error.textContent = "Erreur : " + (err.message || "Une erreur est survenue.");
-    error.classList.remove("hidden"); console.error(err);
-  } finally { loading.classList.add("hidden"); generateBtn.disabled = false; }
+    hideProgress();
+    showError("Erreur pendant la création : " + (err.message || "Une erreur est survenue."));
+  } finally {
+    clearInterval(messageInterval);
+    $("generate").disabled = false;
+  }
 });
-document.getElementById("copy").addEventListener("click", async () => {
+
+$("publish").addEventListener("click", async () => {
+  clearError();
+  if (!generatedFiles) {
+    showError("Veuillez d'abord créer votre site.");
+    return;
+  }
+  const projectName = slugify($("finalProjectName").value);
+  if (projectName.length < 3) {
+    showError("Le nom public doit contenir au moins 3 caractères (lettres, chiffres ou tirets).");
+    return;
+  }
+  $("finalProjectName").value = projectName;
+  $("publish").disabled = true;
+  $("generate").disabled = true;
+  $("publishPanel").classList.add("hidden");
+  $("result").classList.add("hidden");
+  setProgress("Publication en cours", "Étape 2/2 : transfert des fichiers vers Vercel et préparation du site public...", true, "58%");
+
   try {
-    await navigator.clipboard.writeText(document.getElementById("siteLink").href);
-    document.getElementById("copy").textContent = "Lien copié ✓";
-  } catch { document.getElementById("copy").textContent = "Copiez le lien affiché ci-dessus"; }
+    const deployed = await callFunction({
+      action: "deploy",
+      projectName,
+      files: generatedFiles
+    });
+    if (!deployed.deploymentId) throw new Error("Vercel n'a pas retourné l'identifiant de publication.");
+
+    let finished = false;
+    const maxChecks = 35;
+    for (let i = 0; i < maxChecks; i++) {
+      const percent = Math.min(62 + Math.round((i / maxChecks) * 34), 96);
+      setProgress("En cours de traitement", "Vercel construit et met en ligne votre site. Cela peut prendre quelques instants...", true, percent + "%");
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const state = await callFunction({
+        action: "status",
+        deploymentId: deployed.deploymentId
+      });
+
+      if (state.readyState === "READY") {
+        const url = state.url || deployed.url;
+        if (!url) throw new Error("Le site est prêt, mais Vercel n'a pas retourné son lien.");
+        const publicUrl = url.startsWith("http") ? url : "https://" + url;
+        $("siteLink").href = publicUrl;
+        $("siteLink").textContent = publicUrl;
+        $("openSite").href = publicUrl;
+        $("result").classList.remove("hidden");
+        $("progressTitle").textContent = "Publication terminée";
+        $("progressText").textContent = "Votre site est maintenant accessible au public.";
+        $("progressBar").classList.remove("moving");
+        $("progressBar").style.width = "100%";
+        $("progress").scrollIntoView({ behavior: "smooth", block: "center" });
+        $("result").scrollIntoView({ behavior: "smooth", block: "center" });
+        finished = true;
+        break;
+      }
+      if (state.readyState === "ERROR" || state.readyState === "CANCELED") {
+        throw new Error(state.errorMessage || "Vercel n'a pas réussi à publier le site. Vérifiez le nom du projet et les droits du token.");
+      }
+    }
+    if (!finished) {
+      throw new Error("La publication prend plus de temps que prévu. Réessayez de vérifier l'état du déploiement dans Vercel.");
+    }
+  } catch (err) {
+    showError("Erreur de publication : " + (err.message || "Une erreur est survenue."));
+    $("publishPanel").classList.remove("hidden");
+  } finally {
+    $("publish").disabled = false;
+    $("generate").disabled = false;
+  }
+});
+
+$("copy").addEventListener("click", async () => {
+  const url = $("siteLink").href;
+  try {
+    await navigator.clipboard.writeText(url);
+    $("copy").textContent = "Lien copié ✓";
+  } catch (_) {
+    $("copy").textContent = "Sélectionnez et copiez le lien";
+  }
 });
