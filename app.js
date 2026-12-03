@@ -40,13 +40,16 @@ async function callFunction(payload) {
   const { data, error } = await client.functions.invoke("generate-and-deploy", { body: payload });
   if (error) {
     let detail = error.message || "Erreur de communication avec Supabase.";
+    let status = "";
     try {
       if (error.context && typeof error.context.json === "function") {
+        status = error.context.status ? ` (HTTP ${error.context.status})` : "";
         const body = await error.context.json();
-        if (body && body.error) detail = body.error;
+        if (body && (body.error || body.message)) detail = body.error || body.message;
       }
     } catch (_) {}
-    throw new Error(detail + " Vérifiez le déploiement de la fonction Supabase et ses secrets.");
+    console.error("Erreur Edge Function generate-and-deploy:", error);
+    throw new Error(detail + status + " — Vérifiez les logs de Edge Functions dans Supabase et les secrets GEMINI_API_KEY / VERCEL_TOKEN.");
   }
   if (!data) throw new Error("Réponse vide du serveur Supabase.");
   if (data.error) throw new Error(data.error);

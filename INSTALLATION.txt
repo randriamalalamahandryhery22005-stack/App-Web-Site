@@ -17,7 +17,7 @@ Supabase > Project > Edge Functions > Secrets :
 - GEMINI_API_KEY = votre clé API Google Gemini (secret)
 - GEMINI_MODEL = gemini-2.5-flash
 - VERCEL_TOKEN = votre token Vercel (secret)
-- VERCEL_TEAM_ID = identifiant de votre équipe Vercel ; laissez-le vide si vous utilisez un compte personnel
+- VERCEL_TEAM_ID = identifiant réel de l’équipe Vercel (format généralement team_...) ; supprimez ce secret si vous utilisez un compte personnel. Ne mettez pas le nom du projet ou le slug à la place.
 
 Ne mettez jamais GEMINI_API_KEY ou VERCEL_TOKEN dans app.js, HTML ou GitHub. Ces deux valeurs doivent rester dans les secrets Supabase.
 
@@ -46,9 +46,9 @@ Le fichier supabase/config.toml contient aussi verify_jwt = false. Après chaque
 - Le lien public s'affiche lorsque Vercel indique READY.
 
 5. SI ÇA NE FONCTIONNE PAS
-- 401 / 403 Supabase : redéployez la fonction avec --no-verify-jwt et vérifiez supabase/config.toml.
+- 401 / 403 Supabase : redéployez la fonction avec --no-verify-jwt et vérifiez supabase/config.toml. Vérifiez aussi que le nom de fonction est exactement generate-and-deploy.
 - Erreur Gemini : vérifiez GEMINI_API_KEY, les quotas / la facturation API et GEMINI_MODEL=gemini-2.5-flash.
-- Erreur Vercel 403 : vérifiez que VERCEL_TOKEN appartient au bon compte et dispose des autorisations de déploiement.
+- Erreur Vercel 400 / 403 : vérifiez que VERCEL_TOKEN appartient au bon compte et dispose des autorisations de déploiement. Si VERCEL_TEAM_ID contient un slug ou un nom de projet (ex. app-web-site), supprimez-le ; pour une équipe, utilisez son vrai ID team_....
 - Erreur nom déjà utilisé / projet existant : essayez un autre nom public.
 - Erreur Vercel 402 : vérifiez les limites, la facturation et les conditions du compte Vercel.
 - Si le site reste en cours : consultez le déploiement correspondant dans Vercel > Deployments.
