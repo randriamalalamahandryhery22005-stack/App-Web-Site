@@ -69,3 +69,64 @@ LIMITES
 - L'auto-repair détecte les erreurs JavaScript remontées par l'aperçu et les défauts statiques simples. Il ne garantit pas la détection de tous les bugs métier ou défauts visuels. Utilisez l'audit IA et vérifiez l'aperçu avant publication.
 - Les appels IA consomment le quota Gemini gratuit disponible; aucune utilisation gratuite illimitée n'est garantie.
 - Les corrections proposées ne sont pas publiées tant que l'utilisateur n'a pas cliqué sur le bouton d'approbation.
+
+
+============================================================
+APP WEB SITE PRO V4.0 — WEBSITE + ANDROID APK STUDIO
+============================================================
+
+A. WEBSITE STUDIO
+Le module Website existant reste disponible. Depuis le tableau de bord,
+choisissez « Créer un Site Web ».
+
+B. APK STUDIO — PRÉREQUIS
+Le build APK est exécuté par GitHub Actions (Ubuntu + Android Gradle).
+Il ne s'exécute pas dans le navigateur ni dans Vercel.
+
+1) Dans Supabase > SQL Editor, exécutez le fichier :
+   supabase/app-web-site-pro-schema.sql
+   Si ce schéma a déjà été exécuté, exécutez uniquement le bloc
+   « V4.0 Android APK builds » situé à la fin du fichier.
+
+2) Dans Supabase > Edge Functions > Secrets, ajoutez :
+   GITHUB_BUILD_OWNER = propriétaire GitHub du dépôt source
+   GITHUB_BUILD_REPO  = nom exact du dépôt source
+   Conservez GITHUB_TOKEN, GEMINI_API_KEY, APP_SERVICE_ROLE_KEY.
+
+3) Dans GitHub > dépôt source > Settings > Secrets and variables > Actions,
+   ajoutez ces repository secrets :
+   APP_SUPABASE_URL = https://uhlapuxghvatorchvqen.supabase.co
+   APP_SUPABASE_SERVICE_ROLE_KEY = votre clé sb_secret_... actuelle (clé backend privée)
+   N'utilisez jamais la clé secrète dans le code frontend ou dans un fichier du dépôt. La clé sb_secret_... doit être envoyée dans l’en-tête apikey uniquement, pas comme Bearer token.
+
+4) Envoyez tous les fichiers V4.0 vers la branche main du dépôt source,
+   y compris .github/workflows/build-android.yml et la fonction Supabase.
+   Puis déployez la fonction :
+   supabase functions deploy generate-and-deploy --project-ref uhlapuxghvatorchvqen
+
+5) Le dépôt GitHub doit autoriser GitHub Actions et les workflows manuels.
+   Le GITHUB_TOKEN utilisé par la fonction doit avoir Contents: Read and write
+   et Actions: Read and write sur le dépôt source. Pour fine-grained PAT,
+   autorisez le dépôt exact et ces permissions.
+
+C. LOGO
+Le bouton « Créer un logo » fabrique un logo vectoriel SVG localement, sans
+appel payant à un service d'image. L'utilisateur peut aussi importer PNG,
+JPG, WEBP ou SVG. L'icône launcher Android est préparée par capacitor-assets.
+
+D. LIMITATIONS IMPORTANTES
+- Cette première version APK compile une application web mobile dans un conteneur
+  Android Capacitor. Ce n'est pas une application Kotlin native complète.
+- Fonctions nécessitant un serveur (auth réelle, paiement, messagerie distante,
+  notifications push, synchronisation multi-appareils) demandent une configuration
+  backend et/ou des clés propres au service concerné.
+- Le workflow produit un APK debug installable pour tests. Une publication
+  Play Store nécessite une clé de signature release et une configuration séparée.
+- L'application doit être testée sur un vrai téléphone avant diffusion.
+- Les APK sont stockés dans un bucket privé et le lien signé expire après 1 heure.
+
+E. TEST
+Après configuration, connectez-vous à l'application, choisissez « Créer une
+application APK », renseignez le nom, package, prompt et logo, puis lancez le build.
+Suivez le résultat dans l'écran. Si le build échoue, ouvrez GitHub > Actions >
+Build Android APK pour lire le journal complet.
