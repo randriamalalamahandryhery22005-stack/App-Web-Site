@@ -1,87 +1,225 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
-const cors = {
+const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS"
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-api-version",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "86400"
 };
-const reply = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {status, headers:{...cors,"Content-Type":"application/json"}});
 
-function slug(value: string) {
-  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
-    .replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48) || "mon-site";
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" }
+  });
 }
-async function generate(prompt: string, language: string, type: string) {
-  const key = Deno.env.get("OPENAI_API_KEY");
-  if (!key) throw new Error("Configurez OPENAI_API_KEY dans les secrets Supabase.");
+
+function slugify(value: string) {
+  return value.toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || "mon-site";
+}
+
+function getTeamQuery() {
+  const teamId = Deno.env.get("VERCEL_TEAM_ID");
+  return teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+}
+
+async function generateFiles(prompt: string, language: string, type: string) {
+  const apiKey = Deno.env.get("OPENAI_API_KEY");
+  if (!apiKey) throw new Error("Secret OPENAI_API_KEY absent dans Supabase > Edge Functions > Secrets.");
+
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method:"POST",
-    headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
-    body:JSON.stringify({
-      model:Deno.env.get("OPENAI_MODEL") || "gpt-4.1-mini",
-      temperature:0.7,
-      response_format:{type:"json_object"},
-      messages:[
-        {role:"system",content:`Tu es un développeur web senior et directeur artistique. Crée un site statique professionnel, complet, responsive et mobile-first. Réponds uniquement en JSON sous la forme {"files":[{"file":"index.html","data":"..."},{"file":"style.css","data":"..."},{"file":"app.js","data":"..."}]}. Génère exactement ces trois fichiers. Le HTML doit référencer style.css et app.js. Aucun framework, aucun build, aucun secret côté navigateur. Accessibilité, SEO, navigation fonctionnelle. Langue : ${language}. Type de site : ${type}.`},
-        {role:"user",content:prompt}
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: Deno.env.get("OPENAI_MODEL") || "gpt-4.1-mini",
+      response_format: { type: "json_object" },
+      max_completion_tokens: 12000,
+      messages: [
+        {
+          role: "system",
+          content: `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds uniquement en JSON valide sous cette forme exacte : {"files":[{"file":"index.html","data":"contenu"},{"file":"style.css","data":"contenu"},{"file":"app.js","data":"contenu"}]}. Génère exactement ces trois fichiers et aucun autre. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`
+        },
+        { role: "user", content: prompt }
       ]
     })
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data?.error?.message || `Erreur OpenAI ${response.status}`);
-  let content = data?.choices?.[0]?.message?.content || "";
-  content = content.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
-  const parsed = JSON.parse(content);
-  const allowed = ["index.html","style.css","app.js"];
-  if (!Array.isArray(parsed.files)) throw new Error("Réponse IA invalide.");
-  const files = parsed.files.filter((f:any)=>allowed.includes(f.file)&&typeof f.data==="string");
-  for (const name of allowed) if (!files.some((f:any)=>f.file===name)) throw new Error(`Fichier manquant : ${name}`);
+
+  const raw = await response.text();
+  let data: any;
+  try { data = JSON.parse(raw); } catch { throw new Error(`Réponse OpenAI illisible (${response.status}).`); }
+  if (!response.ok) {
+    const message = data?.error?.message || `Erreur OpenAI ${response.status}`;
+    throw new Error(message);
+  }
+
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== "string" || !content.trim()) {
+    throw new Error("OpenAI a retourné une réponse vide. Vérifiez les crédits et le modèle API.");
+  }
+
+  let parsed: any;
+  try {
+    const cleaned = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw new Error("La réponse de l'IA n'est pas un JSON valide. Cliquez à nouveau sur Créer mon site.");
+  }
+
+  return validateFiles(parsed.files);
+}
+
+function validateFiles(input: any) {
+  const allowed = ["index.html", "style.css", "app.js"];
+  if (!Array.isArray(input)) throw new Error("L'IA n'a pas retourné la liste des fichiers.");
+  const files: { file: string; data: string }[] = [];
+  for (const name of allowed) {
+    const found = input.find((item: any) => item?.file === name && typeof item?.data === "string");
+    if (!found) throw new Error(`Fichier requis manquant : ${name}`);
+    if (found.data.length > 900_000) throw new Error(`Le fichier ${name} est trop volumineux.`);
+    files.push({ file: name, data: found.data });
+  }
+  const total = files.reduce((sum, file) => sum + new TextEncoder().encode(file.data).byteLength, 0);
+  if (total > 2_000_000) throw new Error("Le site généré est trop volumineux. Simplifiez la demande et réessayez.");
   return files;
 }
-async function deploy(name:string, files:any[]) {
+
+async function uploadAndCreateDeployment(projectName: string, inputFiles: any[]) {
   const token = Deno.env.get("VERCEL_TOKEN");
-  if (!token) throw new Error("Configurez VERCEL_TOKEN dans les secrets Supabase.");
-  const team = Deno.env.get("VERCEL_TEAM_ID");
-  const query = team ? `?teamId=${encodeURIComponent(team)}` : "";
-  const uploaded = [];
+  if (!token) throw new Error("Secret VERCEL_TOKEN absent dans Supabase > Edge Functions > Secrets.");
+
+  const files = validateFiles(inputFiles);
+  const teamQuery = getTeamQuery();
+  const uploaded: { file: string; sha: string; size: number }[] = [];
+
   for (const file of files) {
     const bytes = new TextEncoder().encode(file.data);
-    const digestBuffer = await crypto.subtle.digest("SHA-1",bytes);
-    const sha = [...new Uint8Array(digestBuffer)].map(b=>b.toString(16).padStart(2,"0")).join("");
-    const upload = await fetch(`https://api.vercel.com/v2/files${query}`,{
-      method:"POST",
-      headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/octet-stream","x-vercel-digest":sha},
-      body:bytes
+    const digest = await crypto.subtle.digest("SHA-1", bytes);
+    const sha = Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
+    const uploadResponse = await fetch(`https://api.vercel.com/v2/files${teamQuery}`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/octet-stream",
+        "x-vercel-digest": sha
+      },
+      body: bytes
     });
-    if (!upload.ok && upload.status !== 409) throw new Error(`Transfert Vercel impossible (${upload.status}) : ${(await upload.text()).slice(0,250)}`);
-    uploaded.push({file:file.file,sha,size:bytes.byteLength});
+
+    if (!uploadResponse.ok && uploadResponse.status !== 409) {
+      const detail = (await uploadResponse.text()).slice(0, 500);
+      throw new Error(`Échec du transfert du fichier ${file.file} vers Vercel (${uploadResponse.status}) : ${detail}`);
+    }
+    uploaded.push({ file: file.file, sha, size: bytes.byteLength });
   }
-  const response = await fetch(`https://api.vercel.com/v13/deployments${query}`,{
-    method:"POST",
-    headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
-    body:JSON.stringify({name,files:uploaded,projectSettings:{framework:null},target:"production"})
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result?.error?.message || `Erreur Vercel ${response.status}`);
-  if (!result.url) throw new Error("Vercel n'a pas retourné de lien.");
-  return {url:`https://${result.url}`,deploymentId:result.id,state:result.readyState || result.status || "BUILDING"};
+
+  const deployResponse = await fetch(
+    `https://api.vercel.com/v13/deployments${teamQuery}${teamQuery ? "&" : "?"}skipAutoDetectionConfirmation=1`,
+    {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        name: projectName,
+        files: uploaded,
+        projectSettings: { framework: null },
+        target: "production"
+      })
+    }
+  );
+
+  const raw = await deployResponse.text();
+  let result: any;
+  try { result = JSON.parse(raw); } catch { throw new Error(`Réponse Vercel illisible (${deployResponse.status}).`); }
+
+  if (!deployResponse.ok) {
+    const detail = result?.error?.message || result?.message || `Erreur Vercel ${deployResponse.status}`;
+    throw new Error(detail);
+  }
+  if (!result.id || !result.url) {
+    throw new Error("Vercel n'a pas retourné les informations du déploiement.");
+  }
+  return {
+    deploymentId: result.id,
+    url: `https://${result.url}`,
+    readyState: result.readyState || result.status || "QUEUED"
+  };
 }
-serve(async (req)=>{
-  if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
-  if(req.method!=="POST") return reply({error:"Méthode non autorisée."},405);
+
+async function getDeploymentStatus(deploymentId: string) {
+  const token = Deno.env.get("VERCEL_TOKEN");
+  if (!token) throw new Error("Secret VERCEL_TOKEN absent dans Supabase.");
+  if (!deploymentId || !/^[a-zA-Z0-9_-]{5,150}$/.test(deploymentId)) {
+    throw new Error("Identifiant de déploiement invalide.");
+  }
+
+  const response = await fetch(
+    `https://api.vercel.com/v13/deployments/${encodeURIComponent(deploymentId)}${getTeamQuery()}`,
+    { headers: { "Authorization": `Bearer ${token}` } }
+  );
+  const raw = await response.text();
+  let result: any;
+  try { result = JSON.parse(raw); } catch { throw new Error(`Réponse de statut Vercel illisible (${response.status}).`); }
+  if (!response.ok) {
+    throw new Error(result?.error?.message || `Impossible de vérifier le déploiement (${response.status}).`);
+  }
+
+  const readyState = result.readyState || result.status || "BUILDING";
+  const aliasUrl = Array.isArray(result.alias) && result.alias.length ? result.alias[0] : null;
+  const deploymentUrl = aliasUrl || result.url;
+  return {
+    readyState,
+    url: deploymentUrl ? (String(deploymentUrl).startsWith("http") ? deploymentUrl : `https://${deploymentUrl}`) : null,
+    errorMessage: result.errorMessage || result.error?.message || result.error?.msg || null
+  };
+}
+
+serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
+
   try {
-    const body=await req.json();
-    const prompt=String(body.prompt||"").trim();
-    if(prompt.length<20||prompt.length>7000) return reply({error:"La description doit contenir entre 20 et 7000 caractères."},400);
-    const name=slug(String(body.projectName||"mon-site"));
-    const language=String(body.language||"français").slice(0,40);
-    const type=String(body.type||"Site vitrine").slice(0,60);
-    const files=await generate(prompt,language,type);
-    const result=await deploy(name,files);
-    return reply({ok:true,...result});
-  } catch(e) {
-    console.error(e);
-    return reply({error:e instanceof Error?e.message:"Erreur serveur."},500);
+    const body = await req.json();
+    const action = String(body.action || "generate");
+
+    if (action === "generate") {
+      const prompt = String(body.prompt || "").trim();
+      if (prompt.length < 20 || prompt.length > 7000) {
+        return json({ error: "La description doit contenir entre 20 et 7000 caractères." }, 400);
+      }
+      const language = String(body.language || "français").slice(0, 40);
+      const type = String(body.type || "Site vitrine").slice(0, 60);
+      const files = await generateFiles(prompt, language, type);
+      return json({ ok: true, files });
+    }
+
+    if (action === "deploy") {
+      const projectName = slugify(String(body.projectName || ""));
+      if (projectName.length < 3) {
+        return json({ error: "Le nom du site doit contenir au moins 3 caractères." }, 400);
+      }
+      const result = await uploadAndCreateDeployment(projectName, body.files);
+      return json({ ok: true, ...result });
+    }
+
+    if (action === "status") {
+      const result = await getDeploymentStatus(String(body.deploymentId || ""));
+      return json({ ok: true, ...result });
+    }
+
+    return json({ error: "Action inconnue. Utilisez generate, deploy ou status." }, 400);
+  } catch (error) {
+    console.error("generate-and-deploy:", error);
+    return json({ error: error instanceof Error ? error.message : "Erreur serveur inconnue." }, 500);
   }
 });
