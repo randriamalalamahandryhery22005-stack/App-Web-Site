@@ -40,3 +40,9 @@ MISE À JOUR UI PRO V3.1
 - Import d'images (compressées puis intégrées au HTML) et fichiers texte de référence. Limite 3 Mo par fichier importé, texte 60 Ko.
 - Les emails longs sont tronqués visuellement dans l'en-tête. Les textes sont sélectionnables; boutons de copie pour prompts et code.
 - Le secret serveur attendu est APP_SERVICE_ROLE_KEY. Ne jamais exposer ce secret dans le navigateur.
+
+
+MISE À JOUR V3.2 — RESTAURATION DES VERSIONS
+- L'historique affiche désormais un bouton « Restaurer cette version » pour chaque sauvegarde.
+- Avant restauration, le serveur sauvegarde l'état courant, réécrit les fichiers du dépôt GitHub, lance un nouveau déploiement Vercel Production et incrémente le numéro de version du projet.
+- La restauration doit être testée sur un projet non critique avant usage réel. Vérifiez que le déploiement atteint READY et que le domaine public affiche bien la version restaurée.
