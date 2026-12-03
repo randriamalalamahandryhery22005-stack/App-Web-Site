@@ -27,54 +27,131 @@ function getTeamQuery() {
   return teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
 }
 
+function extractJsonObject(text: string): any {
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+  try { return JSON.parse(cleaned); } catch { /* Try to isolate the JSON object below. */ }
+
+  // Some model responses contain a short preamble or trailing text. Extract the
+  // first complete object while respecting braces inside quoted strings.
+  const first = cleaned.indexOf("{");
+  if (first < 0) throw new Error("Aucun objet JSON trouvé dans la réponse Gemini.");
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = first; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        const candidate = cleaned.slice(first, i + 1);
+        try { return JSON.parse(candidate); } catch {
+          // A trailing comma is a common minor formatting error.
+          return JSON.parse(candidate.replace(/,\s*([}\]])/g, "$1"));
+        }
+      }
+    }
+  }
+  throw new Error("La réponse JSON Gemini semble incomplète ou tronquée.");
+}
+
 async function generateFiles(prompt: string, language: string, type: string) {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) throw new Error("Secret GEMINI_API_KEY absent dans Supabase > Edge Functions > Secrets.");
 
   const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
-  const systemPrompt = `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds uniquement en JSON valide sous cette forme exacte : {"files":[{"file":"index.html","data":"contenu"},{"file":"style.css","data":"contenu"},{"file":"app.js","data":"contenu"}]}. Génère exactement ces trois fichiers et aucun autre. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`;
+  const systemPrompt = `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après le JSON. Respecte strictement le schéma fourni. Génère exactement trois fichiers : index.html, style.css et app.js. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`;
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          maxOutputTokens: 12000
+  const responseSchema = {
+    type: "OBJECT",
+    properties: {
+      files: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            file: { type: "STRING", enum: ["index.html", "style.css", "app.js"] },
+            data: { type: "STRING" }
+          },
+          required: ["file", "data"]
         }
-      })
+      }
+    },
+    required: ["files"]
+  };
+
+  // Retry once with an explicit JSON-only correction instruction. This handles
+  // occasional malformed model output without asking the user to retry manually.
+  let lastIssue = "Réponse Gemini invalide.";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const userText = attempt === 0
+      ? prompt
+      : `${prompt}\n\nRAPPEL IMPÉRATIF : ta réponse précédente n'était pas un JSON exploitable. Recommence et retourne uniquement un JSON strictement valide conforme au schéma. N'ajoute aucun commentaire, Markdown ou texte hors JSON. Réduis légèrement le contenu si nécessaire pour terminer les trois fichiers.`;
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: userText }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema,
+            maxOutputTokens: 24000,
+            temperature: 0.4
+          }
+        })
+      }
+    );
+
+    const raw = await response.text();
+    let data: any;
+    try { data = JSON.parse(raw); } catch {
+      throw new Error(`Réponse Gemini illisible (${response.status}).`);
     }
-  );
+    if (!response.ok) {
+      const message = data?.error?.message || `Erreur Gemini ${response.status}`;
+      throw new Error(message);
+    }
 
-  const raw = await response.text();
-  let data: any;
-  try { data = JSON.parse(raw); } catch { throw new Error(`Réponse Gemini illisible (${response.status}).`); }
-  if (!response.ok) {
-    const message = data?.error?.message || `Erreur Gemini ${response.status}`;
-    throw new Error(message);
+    const candidate = data?.candidates?.[0];
+    const content = candidate?.content?.parts
+      ?.map((part: any) => typeof part?.text === "string" ? part.text : "")
+      .join("") || "";
+
+    if (candidate?.finishReason === "MAX_TOKENS") {
+      lastIssue = "Gemini a tronqué la génération car la limite de sortie a été atteinte.";
+      console.error("Gemini MAX_TOKENS, tentative:", attempt + 1);
+      continue;
+    }
+    if (!content.trim()) {
+      const reason = data?.promptFeedback?.blockReason;
+      lastIssue = reason
+        ? `Gemini a bloqué la demande (${reason}).`
+        : `Gemini a retourné une réponse vide${candidate?.finishReason ? ` (${candidate.finishReason})` : ""}.`;
+      console.error(lastIssue);
+      continue;
+    }
+
+    try {
+      const parsed = extractJsonObject(content);
+      return validateFiles(parsed?.files);
+    } catch (error) {
+      lastIssue = error instanceof Error ? error.message : "JSON Gemini invalide.";
+      console.error("JSON Gemini invalide, tentative:", attempt + 1, "finishReason:", candidate?.finishReason, "détail:", lastIssue, "début:", content.slice(0, 350));
+    }
   }
 
-  const content = data?.candidates?.[0]?.content?.parts
-    ?.map((part: any) => typeof part?.text === "string" ? part.text : "")
-    .join("");
-  if (typeof content !== "string" || !content.trim()) {
-    const reason = data?.promptFeedback?.blockReason;
-    throw new Error(reason ? `Gemini a bloqué la demande (${reason}).` : "Gemini a retourné une réponse vide. Vérifiez la clé API, les quotas et le modèle.");
-  }
-
-  let parsed: any;
-  try {
-    const cleaned = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-    parsed = JSON.parse(cleaned);
-  } catch {
-    throw new Error("La réponse de Gemini n'est pas un JSON valide. Cliquez à nouveau sur Créer mon site.");
-  }
-
-  return validateFiles(parsed.files);
+  throw new Error(`${lastIssue} Gemini n'a pas fourni les trois fichiers dans un JSON valide après deux tentatives. Vérifiez les logs Edge Function et le secret GEMINI_MODEL (gemini-2.5-flash recommandé).`);
 }
 
 function validateFiles(input: any) {
