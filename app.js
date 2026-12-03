@@ -1,5 +1,6 @@
 const SUPABASE_URL="https://uhlapuxghvatorchvqen.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_uwhJkHPZxIzk-GKQ6pCWXQ_OXJwVJj0";
+const EDGE_FUNCTION_URL = `${SUPABASE_URL}/functions/v1/generate-and-deploy`;
 
 const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -37,7 +38,16 @@ function hideProgress() {
   $("progressBar").classList.remove("moving");
 }
 async function callFunction(payload) {
-  const { data, error } = await client.functions.invoke("generate-and-deploy", { body: payload });
+  let result;
+  try {
+    result = await client.functions.invoke("generate-and-deploy", { body: payload });
+  } catch (cause) {
+    console.error("Échec réseau Edge Function:", cause);
+    throw new Error(
+      `[Supabase / ${payload.action || "requête"}] Impossible de joindre l'Edge Function. Vérifiez que « generate-and-deploy » est déployée sur le projet ${SUPABASE_URL}, que l'URL et la clé Publishable correspondent au même projet, puis réessayez avec une connexion Internet stable. URL appelée : ${EDGE_FUNCTION_URL}. Détail : ${cause?.message || "erreur réseau ou CORS"}`
+    );
+  }
+  const { data, error } = result;
   if (error) {
     let detail = error.message || "Erreur de communication avec Supabase.";
     let status = error.context?.status || null;
