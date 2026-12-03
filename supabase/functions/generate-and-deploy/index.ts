@@ -406,6 +406,37 @@ async function ownedProject(userId:string, projectId:string) { const rows=await 
 async function saveVersion(project:any, files:any[], userId:string) { await dbRequest("project_versions",{method:"POST",body:JSON.stringify({project_id:project.id,owner_id:userId,version:project.version||1,files})}); }
 async function updateGithubFiles(project:any, files:any[]) { const token=Deno.env.get("GITHUB_TOKEN"); if(!token) throw new Error("GITHUB_TOKEN manquant."); const checked=validateFiles(files); for(const f of checked){ const path=`/repos/${encodeURIComponent(project.github_owner)}/${encodeURIComponent(project.github_repo)}/contents/${encodeURIComponent(f.file)}`; let old:any=null; try{old=await githubRequest(path,token)}catch{} await githubRequest(path,token,{method:"PUT",body:JSON.stringify({message:`Update ${f.file} — App Web Site`,content:base64EncodeUtf8(f.data),branch:project.github_branch||"main",...(old?.sha?{sha:old.sha}:{})})}); } return checked; }
 async function deployExistingProject(project:any, files:any[]) { const token=Deno.env.get("VERCEL_TOKEN"); if(!token) throw new Error("VERCEL_TOKEN manquant."); const team=getTeamQuery(); const response=await fetch(`https://api.vercel.com/v13/deployments${team}`,{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({name:project.vercel_name,project:project.vercel_project_id,target:"production",files:validateFiles(files).map(f=>({file:f.file,data:base64EncodeUtf8(f.data),encoding:"base64"})),projectSettings:{framework:null}})}); const raw=await response.text(); let d:any={};try{d=raw?JSON.parse(raw):{}}catch{} if(!response.ok)throw new Error(d?.error?.message||`Vercel deployment HTTP ${response.status}`); return d; }
+function inspectSiteFiles(input:any[]) {
+  const files = validateFiles(input);
+  const html = files.find((f:any)=>f.file==="index.html")?.data || "";
+  const css = files.find((f:any)=>f.file==="style.css")?.data || "";
+  const js = files.find((f:any)=>f.file==="app.js")?.data || "";
+  const issues:string[] = [];
+  if (!/<html[\s>]/i.test(html)) issues.push("index.html: balise <html> manquante.");
+  if (!/<head[\s>]/i.test(html) || !/<\/head>/i.test(html)) issues.push("index.html: structure <head> incomplète.");
+  if (!/<body[\s>]/i.test(html) || !/<\/body>/i.test(html)) issues.push("index.html: structure <body> incomplète.");
+  if (!/<title[\s>]/i.test(html)) issues.push("index.html: titre SEO <title> manquant.");
+  if (/href=["']style\.css["']/i.test(html) === false && !/<style[\s>]/i.test(html)) issues.push("index.html: feuille style.css non référencée et aucun style intégré.");
+  if (/src=["']app\.js["']/i.test(html) === false && js.trim() && !/<script[\s>]/i.test(html)) issues.push("index.html: app.js non référencé.");
+  let depth=0; for (const ch of css) { if(ch==="{") depth++; else if(ch==="}") depth--; if(depth<0){issues.push("style.css: accolade fermante sans ouverture.");break;} } if(depth>0) issues.push("style.css: accolades CSS non équilibrées.");
+  try { new Function(js); } catch (e) { issues.push(`app.js: erreur de syntaxe JavaScript — ${e instanceof Error?e.message:String(e)}`); }
+  const ids=[...html.matchAll(/\bid=["']([^"']+)["']/gi)].map(m=>m[1]);
+  const duplicates=ids.filter((id,i)=>ids.indexOf(id)!==i);
+  if(duplicates.length) issues.push(`index.html: identifiants HTML en double — ${[...new Set(duplicates)].slice(0,8).join(", ")}.`);
+  return issues;
+}
+
+async function repairFiles(input:any[], report:string[], language:string="français") {
+  let files=validateFiles(input);
+  let issues=report.length?report:inspectSiteFiles(files);
+  for(let attempt=0;attempt<2 && issues.length;attempt++){
+    const repairPrompt=`Tu es un ingénieur QA et développeur web senior. Corrige les problèmes signalés dans le site sans supprimer les fonctionnalités ni modifier inutilement le design. Respecte la demande initiale et conserve exactement les trois fichiers index.html, style.css et app.js. Langue du site et des contenus : ${language}. Corrige aussi les erreurs évidentes de responsive, de liens internes et de syntaxe. Retourne uniquement le JSON du schéma.\n\nPROBLÈMES DÉTECTÉS :\n${issues.join("\n")}\n\nFICHIERS ACTUELS :\n${files.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
+    files=await generateFiles(repairPrompt,language,"Correction automatique et contrôle qualité");
+    issues=inspectSiteFiles(files);
+  }
+  return {files, diagnostics:issues, repaired:report.length>0 || issues.length===0};
+}
+
 async function waitDeployment(id:string) { const token=Deno.env.get("VERCEL_TOKEN"); const team=getTeamQuery(); for(let i=0;i<60;i++){ const r=await fetch(`https://api.vercel.com/v13/deployments/${encodeURIComponent(id)}${team}`,{headers:{Authorization:`Bearer ${token}`}}); const d=await r.json(); if(!r.ok)throw new Error(d?.error?.message||"Impossible de lire le déploiement Vercel."); if(d.readyState==="READY")return d; if(["ERROR","CANCELED"].includes(d.readyState))throw new Error(d.errorMessage||"Le déploiement Vercel a échoué."); await new Promise(resolve=>setTimeout(resolve,3000)); } throw new Error("Délai dépassé pendant le déploiement Vercel."); }
 
 serve(async (req: Request) => {
@@ -473,8 +504,9 @@ serve(async (req: Request) => {
       }
       const language = String(body.language || "français").slice(0, 40);
       const type = String(body.type || "Site vitrine").slice(0, 60);
-      const files = await generateFiles(prompt, language, type);
-      return json({ ok: true, files });
+      const firstPass = await generateFiles(prompt, language, type);
+      const checked = await repairFiles(firstPass, inspectSiteFiles(firstPass), language);
+      return json({ ok: true, files: checked.files, diagnostics: checked.diagnostics, autoRepaired: checked.repaired });
     }
 
     if (action === "deploy") {
@@ -482,22 +514,41 @@ serve(async (req: Request) => {
       if (projectName.length < 3) {
         return json({ error: "Le nom du site doit contenir au moins 3 caractères." }, 400);
       }
-      const result = await uploadAndCreateDeployment(projectName, body.files);
       const files = validateFiles(body.files);
+      const preflightIssues = inspectSiteFiles(files);
+      if (preflightIssues.length) throw new Error("Le contrôle qualité a détecté des problèmes avant publication : " + preflightIssues.join(" ") + " Utilisez la réparation IA puis réessayez.");
+      const result = await uploadAndCreateDeployment(projectName, files);
       const rows = await dbRequest("projects",{method:"POST",body:JSON.stringify({owner_id:user.id,name:projectName,public_url:result.url,github_owner:String(result.githubUrl||"").split("/").slice(-2,-1)[0]||"",github_repo:String(result.githubUrl||"").split("/").pop()||"",github_branch:"main",vercel_project_id:result.projectId,vercel_name:result.projectName,files,version:1})});
       const project=rows[0]; await saveVersion(project,files,user.id);
       return json({ ok: true, ...result, projectId:project.id, url:project.public_url });
     }
 
-    if (action === "update" || action === "save-code") {
+    if (action === "repair-preview") {
+      const files=validateFiles(body.files);
+      const runtimeErrors=Array.isArray(body.errors)?body.errors.map((x:any)=>String(x).slice(0,500)).slice(0,8):[];
+      const report=[...inspectSiteFiles(files),...runtimeErrors.map((x:string)=>`Erreur d'exécution détectée dans l'aperçu : ${x}`)];
+      if(body.force===true && report.length===0) report.push("Effectue un audit préventif complet du HTML, CSS, JavaScript, responsive, accessibilité, liens, interactions et cohérence visuelle. Corrige les défauts réels sans réécrire inutilement le site.");
+      const repaired=await repairFiles(files,report,String(body.language||"français"));
+      return json({ok:true,...repaired});
+    }
+
+    if (action === "propose-update" || action === "update") {
       const project=await ownedProject(user.id,String(body.projectId||""));
-      let files:any[];
-      if(action==="update"){
-        const prompt=String(body.prompt||"").trim(); if(prompt.length<3||prompt.length>30000) throw new Error("Décrivez la modification (3 à 30000 caractères).");
-        const current=validateFiles(project.files);
-        const context=`Voici les fichiers actuels du site. Modifie uniquement ce qui est nécessaire, conserve les fonctionnalités existantes, la structure et l'identité visuelle sauf demande contraire. Demande de modification: ${prompt}\n\nFICHIERS ACTUELS:\n${current.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
-        files=await generateFiles(context,"français","Modification d'un site existant");
-      } else { files=validateFiles(body.files); }
+      const prompt=String(body.prompt||"").trim(); if(prompt.length<3||prompt.length>30000) throw new Error("Décrivez la modification (3 à 30000 caractères).");
+      const language=String(body.language||"langue de la demande : malagasy ou français").slice(0,80);
+      const current=validateFiles(project.files);
+      const context=`Tu dois comprendre et répondre à la demande dans la langue utilisée par l'utilisateur (malagasy ou français). Modifie uniquement ce qui est nécessaire, conserve les fonctionnalités existantes, la structure et l'identité visuelle sauf demande contraire. Demande de modification: ${prompt}\n\nFICHIERS ACTUELS:\n${current.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
+      const proposed=await generateFiles(context,language,"Modification d'un site existant");
+      const checked=await repairFiles(proposed,inspectSiteFiles(proposed),language);
+      // Proposal only: no GitHub commit and no Vercel deployment before user approval.
+      return json({ok:true,files:checked.files,diagnostics:checked.diagnostics,needsApproval:true,projectId:project.id});
+    }
+
+    if (action === "approve-update" || action === "save-code") {
+      const project=await ownedProject(user.id,String(body.projectId||""));
+      const files=validateFiles(body.files);
+      const issues=inspectSiteFiles(files);
+      if(issues.length) throw new Error("La vérification qualité a détecté des problèmes : "+issues.join(" ")+" Relancez la réparation IA avant de publier.");
       await saveVersion({...project,version:Number(project.version||1)},validateFiles(project.files),user.id);
       await updateGithubFiles(project,files);
       const deployment=await deployExistingProject(project,files);
@@ -512,7 +563,7 @@ serve(async (req: Request) => {
       return json({ ok: true, ...result });
     }
 
-    return json({ error: "Action inconnue. Utilisez generate, deploy ou status." }, 400);
+    return json({ error: "Action inconnue. Utilisez generate, propose-update, repair-preview, approve-update, deploy ou status." }, 400);
   } catch (error) {
     console.error("generate-and-deploy:", error);
     return json({ error: error instanceof Error ? error.message : "Erreur serveur inconnue." }, 500);
