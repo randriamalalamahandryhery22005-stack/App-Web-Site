@@ -1,4 +1,4 @@
+project_id = "uhlapuxghvatorchvqen"
+
 [functions.generate-and-deploy]
-# Cette fonction est appelée depuis le site avec la clé publishable Supabase.
-# Elle doit être déployée sans vérification JWT côté passerelle.
-verify_jwt = false
+verify_jwt = true
