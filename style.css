@@ -55,3 +55,9 @@ textarea:focus,input:focus,select:focus{border-color:var(--green);box-shadow:0 0
 footer{text-align:center;padding:25px;color:#8b9890;font-size:10px}
 @media(max-width:800px){.builder{grid-template-columns:1fr}main{padding:28px 14px}header{padding:0 17px}.hero h1{font-size:34px}.card{padding:18px}}
 @media(max-width:380px){.domain-input span{font-size:10px;padding:0 7px}.result-actions>*{width:100%}}
+
+.connect-panel{max-width:760px;margin:28px auto;padding:28px}
+.connect-actions{display:flex;gap:14px;flex-wrap:wrap;margin:20px 0}
+.connect-link{display:flex;align-items:center;gap:12px;text-decoration:none;padding:14px 18px;min-width:190px}
+.connect-link span{font-size:22px}.connect-link small{margin-left:auto;opacity:.7}
+.connection-status{margin-top:14px;line-height:1.5}.connection-status.success{color:#16834a}.connection-status.error{color:#b42318}

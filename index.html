@@ -21,7 +21,19 @@
       <p>Décrivez votre projet. L'IA prépare les fichiers de votre site, vous choisissez son nom, puis vous le publiez sur Vercel.</p>
     </section>
 
-    <section class="builder">
+    <section id="connectPanel" class="card connect-panel">
+      <h2>Connectez vos comptes</h2>
+      <p class="subtitle">Connectez GitHub et Vercel une seule fois, puis vérifiez les accès pour commencer.</p>
+      <div class="connect-actions">
+        <a class="secondary connect-link" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer"><span>🐙</span> GitHub <small>Ouvrir</small></a>
+        <a class="secondary connect-link" href="https://vercel.com/dashboard" target="_blank" rel="noopener noreferrer"><span>▲</span> Vercel <small>Ouvrir</small></a>
+      </div>
+      <p class="field-help">Les autorisations et clés API sont vérifiées côté serveur. Ne collez jamais vos tokens dans cette page.</p>
+      <button id="verifyConnections" class="primary">Vérifier les connexions <span>→</span></button>
+      <div id="connectionStatus" class="connection-status" aria-live="polite"></div>
+    </section>
+
+    <section id="builder" class="builder hidden">
       <div class="card form-card">
         <h2>✦ Nouveau projet</h2>
         <p class="subtitle">Commencez par décrire le site que vous souhaitez créer.</p>

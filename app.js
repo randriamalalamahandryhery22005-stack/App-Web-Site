@@ -8,6 +8,26 @@ const $ = (id) => document.getElementById(id);
 let generatedFiles = null;
 let statusTimer = null;
 
+$("verifyConnections").addEventListener("click", async () => {
+  const button = $("verifyConnections");
+  const status = $("connectionStatus");
+  button.disabled = true;
+  status.className = "connection-status";
+  status.textContent = "Vérification de GitHub et Vercel...";
+  try {
+    const result = await callFunction({ action: "check" });
+    status.className = "connection-status success";
+    status.textContent = "✓ GitHub connecté (" + result.githubLogin + ") et Vercel authentifié. Vous pouvez créer votre site.";
+    $("connectPanel").classList.add("hidden");
+    $("builder").classList.remove("hidden");
+  } catch (err) {
+    status.className = "connection-status error";
+    status.textContent = err.message || "Connexion impossible. Vérifiez les secrets Supabase.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $("prompt").addEventListener("input", () => $("count").textContent = $("prompt").value.length);
 
 function slugify(value) {
@@ -194,7 +214,7 @@ $("publish").addEventListener("click", async () => {
         break;
       }
       if (state.readyState === "ERROR" || state.readyState === "CANCELED") {
-        throw new Error(state.errorMessage || "Vercel n'a pas réussi à publier le site. Vérifiez le nom du projet et les droits du token.");
+        throw new Error(state.errorMessage || "Vercel n'a pas réussi à publier le site. Ouvrez les logs du déploiement dans Vercel.");
       }
     }
     if (!finished) {
