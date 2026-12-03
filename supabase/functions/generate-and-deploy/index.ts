@@ -66,7 +66,7 @@ async function generateFiles(prompt: string, language: string, type: string) {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) throw new Error("Secret GEMINI_API_KEY absent dans Supabase > Edge Functions > Secrets.");
 
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
+  const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
   const systemPrompt = `Tu es un développeur web senior et directeur artistique. Crée un site web statique professionnel, complet, responsive et mobile-first. Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après le JSON. Respecte strictement le schéma fourni. Génère exactement trois fichiers : index.html, style.css et app.js. Le HTML doit référencer style.css et app.js. Le site doit avoir une identité visuelle cohérente, une navigation fonctionnelle, des sections utiles selon le projet, un formulaire de contact si pertinent, une bonne lisibilité sur téléphone, des états interactifs et des bases SEO/accessibilité. N'inclus aucune clé API ni secret. N'utilise pas de framework nécessitant un build. Langue : ${language}. Type : ${type}. Le nom de marque visible peut être déduit de la demande.`;
 
   const responseSchema = {
@@ -387,6 +387,27 @@ async function getDeploymentStatus(deploymentId: string) {
   };
 }
 
+
+// --- App Web Site Pro: authenticated ownership + project persistence ---
+async function requireUser(req: Request) {
+  const auth = req.headers.get("Authorization") || "";
+  if (!auth.startsWith("Bearer ")) throw new Error("Connexion requise. Connectez-vous à votre compte.");
+  const base = Deno.env.get("SUPABASE_URL") || "https://uhlapuxghvatorchvqen.supabase.co";
+  const apiKey = req.headers.get("apikey") || Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
+  const response = await fetch(`${base}/auth/v1/user`, { headers: { Authorization: auth, apikey: apiKey } });
+  if (!response.ok) throw new Error("Session invalide ou expirée. Reconnectez-vous.");
+  const user = await response.json();
+  if (!user?.id) throw new Error("Utilisateur non authentifié.");
+  return user;
+}
+function dbHeaders() { const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"); if (!key) throw new Error("Secret SUPABASE_SERVICE_ROLE_KEY manquant."); return { apikey:key, Authorization:`Bearer ${key}`, "Content-Type":"application/json", Prefer:"return=representation" }; }
+async function dbRequest(path:string, init:RequestInit={}) { const base=Deno.env.get("SUPABASE_URL")||"https://uhlapuxghvatorchvqen.supabase.co"; const r=await fetch(`${base}/rest/v1/${path}`,{...init,headers:{...dbHeaders(),...(init.headers||{})}}); const raw=await r.text(); let data:any=null; try{data=raw?JSON.parse(raw):null}catch{} if(!r.ok) throw new Error(data?.message||data?.details||`Supabase Database HTTP ${r.status}: ${raw.slice(0,300)}`); return data; }
+async function ownedProject(userId:string, projectId:string) { const rows=await dbRequest(`projects?id=eq.${encodeURIComponent(projectId)}&owner_id=eq.${encodeURIComponent(userId)}&select=*`); if(!rows?.length) throw new Error("Projet introuvable ou vous n'en êtes pas propriétaire."); return rows[0]; }
+async function saveVersion(project:any, files:any[], userId:string) { await dbRequest("project_versions",{method:"POST",body:JSON.stringify({project_id:project.id,owner_id:userId,version:project.version||1,files})}); }
+async function updateGithubFiles(project:any, files:any[]) { const token=Deno.env.get("GITHUB_TOKEN"); if(!token) throw new Error("GITHUB_TOKEN manquant."); const checked=validateFiles(files); for(const f of checked){ const path=`/repos/${encodeURIComponent(project.github_owner)}/${encodeURIComponent(project.github_repo)}/contents/${encodeURIComponent(f.file)}`; let old:any=null; try{old=await githubRequest(path,token)}catch{} await githubRequest(path,token,{method:"PUT",body:JSON.stringify({message:`Update ${f.file} — App Web Site`,content:base64EncodeUtf8(f.data),branch:project.github_branch||"main",...(old?.sha?{sha:old.sha}:{})})}); } return checked; }
+async function deployExistingProject(project:any, files:any[]) { const token=Deno.env.get("VERCEL_TOKEN"); if(!token) throw new Error("VERCEL_TOKEN manquant."); const team=getTeamQuery(); const response=await fetch(`https://api.vercel.com/v13/deployments${team}`,{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({name:project.vercel_name,project:project.vercel_project_id,target:"production",files:validateFiles(files).map(f=>({file:f.file,data:base64EncodeUtf8(f.data),encoding:"base64"})),projectSettings:{framework:null}})}); const raw=await response.text(); let d:any={};try{d=raw?JSON.parse(raw):{}}catch{} if(!response.ok)throw new Error(d?.error?.message||`Vercel deployment HTTP ${response.status}`); return d; }
+async function waitDeployment(id:string) { const token=Deno.env.get("VERCEL_TOKEN"); const team=getTeamQuery(); for(let i=0;i<60;i++){ const r=await fetch(`https://api.vercel.com/v13/deployments/${encodeURIComponent(id)}${team}`,{headers:{Authorization:`Bearer ${token}`}}); const d=await r.json(); if(!r.ok)throw new Error(d?.error?.message||"Impossible de lire le déploiement Vercel."); if(d.readyState==="READY")return d; if(["ERROR","CANCELED"].includes(d.readyState))throw new Error(d.errorMessage||"Le déploiement Vercel a échoué."); await new Promise(resolve=>setTimeout(resolve,3000)); } throw new Error("Délai dépassé pendant le déploiement Vercel."); }
+
 serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
@@ -394,7 +415,21 @@ serve(async (req: Request) => {
   try {
     const body = await req.json();
     const action = String(body.action || "generate");
+    const user = await requireUser(req);
 
+    if (action === "list-projects") {
+      const projects = await dbRequest(`projects?owner_id=eq.${encodeURIComponent(user.id)}&select=id,name,public_url,updated_at,version&order=updated_at.desc`);
+      return json({ ok:true, projects });
+    }
+    if (action === "get-project") {
+      const project = await ownedProject(user.id,String(body.projectId||""));
+      return json({ok:true,project});
+    }
+    if (action === "history") {
+      const project = await ownedProject(user.id,String(body.projectId||""));
+      const versions = await dbRequest(`project_versions?project_id=eq.${encodeURIComponent(project.id)}&owner_id=eq.${encodeURIComponent(user.id)}&select=id,version,created_at&order=version.desc`);
+      return json({ok:true,versions});
+    }
     if (action === "check") {
       const githubToken = Deno.env.get("GITHUB_TOKEN");
       const vercelToken = Deno.env.get("VERCEL_TOKEN");
@@ -430,7 +465,28 @@ serve(async (req: Request) => {
         return json({ error: "Le nom du site doit contenir au moins 3 caractères." }, 400);
       }
       const result = await uploadAndCreateDeployment(projectName, body.files);
-      return json({ ok: true, ...result });
+      const files = validateFiles(body.files);
+      const rows = await dbRequest("projects",{method:"POST",body:JSON.stringify({owner_id:user.id,name:projectName,public_url:result.url,github_owner:String(result.githubUrl||"").split("/").slice(-2,-1)[0]||"",github_repo:String(result.githubUrl||"").split("/").pop()||"",github_branch:"main",vercel_project_id:result.projectId,vercel_name:result.projectName,files,version:1})});
+      const project=rows[0]; await saveVersion(project,files,user.id);
+      return json({ ok: true, ...result, projectId:project.id, url:project.public_url });
+    }
+
+    if (action === "update" || action === "save-code") {
+      const project=await ownedProject(user.id,String(body.projectId||""));
+      let files:any[];
+      if(action==="update"){
+        const prompt=String(body.prompt||"").trim(); if(prompt.length<3||prompt.length>5000) throw new Error("Décrivez la modification (3 à 5000 caractères).");
+        const current=validateFiles(project.files);
+        const context=`Voici les fichiers actuels du site. Modifie uniquement ce qui est nécessaire, conserve les fonctionnalités existantes, la structure et l'identité visuelle sauf demande contraire. Demande de modification: ${prompt}\n\nFICHIERS ACTUELS:\n${current.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
+        files=await generateFiles(context,"français","Modification d'un site existant");
+      } else { files=validateFiles(body.files); }
+      await saveVersion({...project,version:Number(project.version||1)},validateFiles(project.files),user.id);
+      await updateGithubFiles(project,files);
+      const deployment=await deployExistingProject(project,files);
+      const nextVersion=Number(project.version||1)+1;
+      const publicUrl=project.public_url || `https://${project.vercel_name}.vercel.app`;
+      await dbRequest(`projects?id=eq.${encodeURIComponent(project.id)}&owner_id=eq.${encodeURIComponent(user.id)}`,{method:"PATCH",body:JSON.stringify({files,version:nextVersion,public_url:publicUrl,updated_at:new Date().toISOString()})});
+      return json({ok:true,files,url:publicUrl,version:nextVersion,deploymentId:deployment.id});
     }
 
     if (action === "status") {
