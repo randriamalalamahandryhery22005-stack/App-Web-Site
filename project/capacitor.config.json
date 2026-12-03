@@ -1,0 +1,8 @@
+{
+  "appId": "com.appwebsite.generated",
+  "appName": "App Web Site",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
