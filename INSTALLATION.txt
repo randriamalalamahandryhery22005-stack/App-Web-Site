@@ -157,3 +157,6 @@ MISE À JOUR STABILITÉ APK + CONNEXIONS SÉQUENTIELLES
 - GitHub Actions doit avoir les secrets `APP_SUPABASE_URL` et `APP_SUPABASE_SERVICE_ROLE_KEY`. Le bucket `generated-apks` doit exister et être privé.
 - Après remplacement des fichiers, redéployez la fonction Edge : `supabase functions deploy generate-and-deploy`.
 - Le workflow Android utilisé est `.github/workflows/build-android.yml`; vérifiez qu'il est actif dans GitHub Actions.
+
+
+CORRECTION SURCHARGE IA : redéployer la fonction generate-and-deploy. Le modèle principal est GEMINI_MODEL (par défaut gemini-3.8-flash) et le modèle de secours GEMINI_FALLBACK_MODEL (par défaut gemini-3.5-flash-lite). Aucun nouveau secret n’est obligatoire.
