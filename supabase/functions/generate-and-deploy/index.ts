@@ -145,3 +145,306 @@ Langue : ${language}. Type : ${type}.`
     `Aucun projet n'a été publié. Réessayez dans quelques instants. Détail technique : ${lastIssue}`
   );
 }
+
+// -----------------------------------------------------------------------------
+// API Edge Function : authentification, projets, GitHub, Vercel et APK.
+// -----------------------------------------------------------------------------
+const corsHeaders = {
+  "Access-Control-Allow-Origin": Deno.env.get("APP_ALLOWED_ORIGIN") || "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json; charset=utf-8",
+};
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: corsHeaders });
+}
+function extractJsonObject(value: string): any {
+  const cleaned = value.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  try { return JSON.parse(cleaned); } catch {
+    const start = cleaned.indexOf("{"), end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) return JSON.parse(cleaned.slice(start, end + 1));
+    throw new Error("Réponse JSON invalide du modèle IA.");
+  }
+}
+function validateFiles(files: any): Array<{file:string;data:string}> {
+  if (!Array.isArray(files)) throw new Error("Le modèle IA n'a pas renvoyé la liste des fichiers.");
+  const allowed = new Set(["index.html", "style.css", "app.js"]);
+  const map = new Map<string,string>();
+  for (const item of files) {
+    if (!allowed.has(item?.file) || typeof item?.data !== "string" || !item.data.trim()) continue;
+    map.set(item.file, item.data);
+  }
+  for (const name of allowed) if (!map.has(name)) throw new Error(`Fichier manquant ou vide : ${name}`);
+  if (!/<html[\s>]/i.test(map.get("index.html")!)) throw new Error("Le fichier index.html est incomplet.");
+  return [...map.entries()].map(([file,data]) => ({file,data}));
+}
+const supaUrl = (Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+const serviceKey = Deno.env.get("APP_SERVICE_ROLE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+function requiredEnv(name: string) {
+  const value = Deno.env.get(name);
+  if (!value) throw new Error(`Configuration serveur manquante : ${name}.`);
+  return value;
+}
+async function rest(path: string, init: RequestInit = {}) {
+  if (!supaUrl || !serviceKey) throw new Error("Configuration Supabase serveur incomplète (SUPABASE_URL / APP_SERVICE_ROLE_KEY).");
+  const headers = new Headers(init.headers || {});
+  headers.set("apikey", serviceKey);
+  headers.set("Content-Type", "application/json");
+  const response = await fetch(`${supaUrl}/rest/v1/${path}`, {...init, headers});
+  const text = await response.text();
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!response.ok) throw new Error(data?.message || data?.error || `Erreur Supabase (${response.status}).`);
+  return data;
+}
+async function userFromRequest(req: Request) {
+  const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
+  if (!token) throw new Error("Session utilisateur absente. Reconnectez-vous.");
+  const response = await fetch(`${supaUrl}/auth/v1/user`, {
+    headers: { apikey: req.headers.get("apikey") || requiredEnv("SUPABASE_ANON_KEY"), Authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) throw new Error("Session expirée ou invalide. Reconnectez-vous.");
+  return await response.json();
+}
+async function github(path: string, init: RequestInit = {}) {
+  const token = requiredEnv("GITHUB_TOKEN");
+  const headers = new Headers(init.headers || {});
+  headers.set("Authorization", `Bearer ${token}`);
+  headers.set("Accept", "application/vnd.github+json");
+  headers.set("X-GitHub-Api-Version", "2022-11-28");
+  if (init.body) headers.set("Content-Type", "application/json");
+  const response = await fetch(`https://api.github.com${path}`, {...init, headers});
+  const raw = await response.text(); let data:any = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+  if (!response.ok) throw new Error(data?.message || `Erreur GitHub (${response.status}).`);
+  return data;
+}
+async function vercel(path: string, init: RequestInit = {}) {
+  const token = requiredEnv("VERCEL_TOKEN");
+  const headers = new Headers(init.headers || {});
+  headers.set("Authorization", `Bearer ${token}`);
+  if (init.body) headers.set("Content-Type", "application/json");
+  const response = await fetch(`https://api.vercel.com${path}`, {...init, headers});
+  const raw = await response.text(); let data:any = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+  if (!response.ok) throw new Error(data?.error?.message || data?.message || `Erreur Vercel (${response.status}).`);
+  return data;
+}
+function safeName(value:string) {
+  const slug = String(value || "mon-projet").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48);
+  return slug || "mon-projet";
+}
+function fileMap(files:any) {
+  if (Array.isArray(files)) return Object.fromEntries(files.filter((f:any)=>f && typeof f.file==="string" && typeof f.data==="string").map((f:any)=>[f.file,f.data]));
+  return files && typeof files==="object" ? files : {};
+}
+async function saveVersion(userId:string, project:any) {
+  const existing = await rest(`project_versions?project_id=eq.${project.id}&owner_id=eq.${userId}&version=eq.${Number(project.version||1)}&select=id&limit=1`);
+  if (existing?.length) return;
+  await rest("project_versions", {method:"POST", headers:{"Prefer":"return=minimal"}, body:JSON.stringify({
+    project_id:project.id, owner_id:userId, version:project.version, files:project.files
+  })});
+}
+async function ownedProject(userId:string,id:string) {
+  const rows = await rest(`projects?id=eq.${encodeURIComponent(id)}&owner_id=eq.${encodeURIComponent(userId)}&select=*`);
+  if (!rows?.length) throw new Error("Projet introuvable ou accès non autorisé.");
+  return rows[0];
+}
+async function pushGithubFiles(owner:string, repo:string, branch:string, files:any, message:string, prefix="") {
+  const mapped = fileMap(files);
+  const ref = await github(`/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+  const baseCommit = await github(`/repos/${owner}/${repo}/git/commits/${ref.object.sha}`);
+  const treeItems = [];
+  for (const [name,content] of Object.entries(mapped)) {
+    const blob = await github(`/repos/${owner}/${repo}/git/blobs`, {method:"POST",body:JSON.stringify({content,encoding:"utf-8"})});
+    treeItems.push({path:`${prefix}${name}`,mode:"100644",type:"blob",sha:blob.sha});
+  }
+  const tree = await github(`/repos/${owner}/${repo}/git/trees`, {method:"POST",body:JSON.stringify({base_tree:baseCommit.tree.sha,tree:treeItems})});
+  const commit = await github(`/repos/${owner}/${repo}/git/commits`, {method:"POST",body:JSON.stringify({message,tree:tree.sha,parents:[baseCommit.sha]})});
+  await github(`/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {method:"PATCH",body:JSON.stringify({sha:commit.sha})});
+  return commit.sha;
+}
+async function createGithubRepo(repoName:string) {
+  const owner = Deno.env.get("GITHUB_OWNER") || (await github("/user")).login;
+  let repo:any;
+  try { repo = await github(`/repos/${owner}/${repoName}`); }
+  catch { repo = await github("/user/repos", {method:"POST",body:JSON.stringify({name:repoName,private:true,auto_init:true})}); }
+  return {owner:repo.owner.login,repo:repo.name,branch:repo.default_branch || "main",html_url:repo.html_url};
+}
+async function deployVercel(projectName:string,files:any,existingProjectId?:string) {
+  const mapped = fileMap(files);
+  const team = Deno.env.get("VERCEL_TEAM_ID");
+  const qs = team ? `?teamId=${encodeURIComponent(team)}` : "";
+  let projectId = existingProjectId;
+  if (!projectId) {
+    const created = await vercel(`/v10/projects${qs}`, {method:"POST",body:JSON.stringify({name:projectName,framework:null})});
+    projectId = created.id;
+  }
+  const payloadFiles = Object.entries(mapped).map(([file,data])=>({file, data}));
+  const deployment = await vercel(`/v13/deployments${qs}`, {method:"POST",body:JSON.stringify({
+    name:projectName, project:projectId, target:"production", files:payloadFiles,
+    projectSettings:{framework:null,buildCommand:null,outputDirectory:null,installCommand:null}
+  })});
+  return {deploymentId:deployment.id,url:deployment.url ? `https://${deployment.url}` : null,projectId};
+}
+async function signedApkUrl(path:string) {
+  const response = await fetch(`${supaUrl}/storage/v1/object/sign/generated-apks/${path.split("/").map(encodeURIComponent).join("/")}`, {
+    method:"POST",headers:{apikey:serviceKey,"Content-Type":"application/json"},
+    body:JSON.stringify({expiresIn:3600})
+  });
+  const data:any = await response.json();
+  if (!response.ok) throw new Error(data.message || "Impossible de créer le lien de téléchargement APK.");
+  return data.signedURL?.startsWith("http") ? data.signedURL : `${supaUrl}/storage/v1${data.signedURL}`;
+}
+async function handleAction(action:string, body:any, user:any) {
+  const uid = user.id;
+  switch(action) {
+    case "check-github": {
+      const result = await github("/user");
+      return {ok:true,login:result.login};
+    }
+    case "check-vercel": {
+      const result = await vercel("/v2/user");
+      return {ok:true,user:result.user?.username || result.user?.email || "connected"};
+    }
+    case "generate": {
+      const prompt = String(body.prompt || "").trim();
+      if (prompt.length < 8) throw new Error("Décrivez votre projet avec au moins 8 caractères.");
+      const files = await generateFiles(prompt, "Français", body.type || "Site web");
+      return {files};
+    }
+    case "repair-preview":
+    case "propose-update": {
+      let sourceFiles = body.files;
+      if (action === "propose-update") {
+        const project = await ownedProject(uid, body.projectId);
+        sourceFiles = project.files;
+      }
+      const current = sourceFiles ? fileMap(sourceFiles) : {};
+      const instruction = action === "propose-update" ? String(body.prompt || "") :
+        `Audite et corrige ces fichiers. Erreurs à corriger : ${(body.errors || []).join("; ")}.`;
+      const source = Object.entries(current).map(([k,v])=>`\n--- ${k} ---\n${v}`).join("\n");
+      const files = await generateFiles(
+        `Modifie les fichiers existants en conservant les fonctionnalités et le design. Réponds en français. ${instruction}\n\n${source}`,
+        "Français","Site web"
+      );
+      return {files,diagnostics:[]};
+    }
+    case "deploy": {
+      const projectName = `${safeName(body.projectName)}-${uid.slice(0,8)}`;
+      const files = validateFiles(body.files);
+      const gh = await createGithubRepo(projectName);
+      await pushGithubFiles(gh.owner,gh.repo,gh.branch,files,"Initialisation du site web");
+      const dep = await deployVercel(projectName,files);
+      const rows = await rest("projects", {method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify({
+        owner_id:uid,name:projectName,public_url:dep.url,github_owner:gh.owner,github_repo:gh.repo,
+        github_branch:gh.branch,vercel_project_id:dep.projectId,vercel_name:projectName,files,version:1
+      })});
+      const project=rows[0];
+      await saveVersion(uid,project);
+      return {deploymentId:dep.deploymentId,url:dep.url,projectId:project.id,project};
+    }
+    case "status": {
+      const team = Deno.env.get("VERCEL_TEAM_ID");
+      const qs = team ? `?teamId=${encodeURIComponent(team)}` : "";
+      const d = await vercel(`/v13/deployments/${encodeURIComponent(body.deploymentId)}${qs}`);
+      return {readyState:d.readyState,errorMessage:d.errorMessage,url:d.url ? `https://${d.url}` : null};
+    }
+    case "list-projects": {
+      const projects=await rest(`projects?owner_id=eq.${uid}&select=id,name,public_url,updated_at,version&order=updated_at.desc`);
+      return {projects};
+    }
+    case "get-project": {
+      const project=await ownedProject(uid,body.projectId);
+      return {project};
+    }
+    case "save-code":
+    case "approve-update": {
+      const project=await ownedProject(uid,body.projectId);
+      const files=validateFiles(body.files);
+      await saveVersion(uid,project);
+      await pushGithubFiles(project.github_owner,project.github_repo,project.github_branch,files,action==="approve-update"?"Publication des modifications approuvées":"Mise à jour du code");
+      const dep=await deployVercel(project.vercel_name,files,project.vercel_project_id);
+      const rows=await rest(`projects?id=eq.${project.id}&owner_id=eq.${uid}`,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({
+        files,version:Number(project.version||1)+1,updated_at:new Date().toISOString()
+      })});
+      return {files,version:rows?.[0]?.version || Number(project.version||1)+1,deploymentId:dep.deploymentId,url:dep.url};
+    }
+    case "history": {
+      const project=await ownedProject(uid,body.projectId);
+      const versions=await rest(`project_versions?project_id=eq.${project.id}&owner_id=eq.${uid}&select=id,version,created_at&order=version.desc&limit=50`);
+      return {versions};
+    }
+    case "restore-version": {
+      const project=await ownedProject(uid,body.projectId);
+      const rows=await rest(`project_versions?id=eq.${body.versionId}&project_id=eq.${project.id}&owner_id=eq.${uid}&select=*`);
+      if(!rows.length) throw new Error("Version introuvable.");
+      const files=validateFiles(rows[0].files);
+      await saveVersion(uid,project);
+      await pushGithubFiles(project.github_owner,project.github_repo,project.github_branch,files,"Restauration d'une version précédente");
+      const dep=await deployVercel(project.vercel_name,files,project.vercel_project_id);
+      await rest(`projects?id=eq.${project.id}&owner_id=eq.${uid}`,{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({files,version:Number(project.version||1)+1,updated_at:new Date().toISOString()})});
+      return {deploymentId:dep.deploymentId,files,url:dep.url};
+    }
+    case "generate-apk": {
+      const appName=String(body.appName||"Application").trim();
+      const packageId=String(body.packageId||"com.application.app").toLowerCase();
+      if(!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$/.test(packageId)) throw new Error("Identifiant Android invalide.");
+      const files=await generateFiles(String(body.prompt||""),"Français","Android");
+      const buildId=crypto.randomUUID();
+      const repoOwner=requiredEnv("GITHUB_BUILD_OWNER"), repoName=requiredEnv("GITHUB_BUILD_REPO");
+      const path=`apk-projects/${buildId}/`;
+      const pkg={name:safeName(appName),version:"1.0.0",private:true,type:"module",scripts:{},dependencies:{"@capacitor/core":"^7.0.0","@capacitor/cli":"^7.0.0","@capacitor/android":"^7.0.0","@capacitor/assets":"^3.0.5","sharp":"^0.33.5"}};
+      const cap={appId:packageId,appName,webDir:"www"};
+      const projectFiles=[{file:"package.json",data:JSON.stringify(pkg,null,2)},{file:"capacitor.config.json",data:JSON.stringify(cap,null,2)},
+        ...files.map((f:any)=>({file:`www/${f.file}`,data:f.data})),
+        {file:"www/assets/user-logo-data.txt",data:String(body.logo||"")}];
+      await pushGithubFiles(repoOwner,repoName,"main",projectFiles,"Créer le projet Android",path);
+      await rest("app_builds",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({id:buildId,owner_id:uid,app_name:appName,package_id:packageId,status:"queued"})});
+      const ghToken=requiredEnv("GITHUB_TOKEN");
+      const wf=await fetch(`https://api.github.com/repos/${repoOwner}/${repoName}/actions/workflows/build-android.yml/dispatches`,{
+        method:"POST",headers:{Authorization:`Bearer ${ghToken}`,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
+        body:JSON.stringify({ref:"main",inputs:{build_id:buildId,project_path:`${path.slice(0,-1)}`}})
+      });
+      if(!wf.ok) {const t=await wf.text();throw new Error(`Impossible de lancer GitHub Actions (${wf.status}) : ${t.slice(0,300)}`);}
+      return {buildId};
+    }
+    case "get-apk-build": {
+      const rows=await rest(`app_builds?id=eq.${body.buildId}&owner_id=eq.${uid}&select=*`);
+      if(!rows.length) throw new Error("Compilation introuvable.");
+      const build=rows[0];
+      if(build.storage_path) build.download_url=await signedApkUrl(build.storage_path);
+      return { ...build, status:build.status };
+    }
+    case "list-apk-builds": {
+      const builds=await rest(`app_builds?owner_id=eq.${uid}&select=*&order=created_at.desc&limit=100`);
+      for(const b of builds) if(b.storage_path) b.download_url=await signedApkUrl(b.storage_path);
+      return {builds};
+    }
+    case "generate-apk-logo": {
+      const label=String(body.appName||"App").replace(/[<>&"]/g,"").slice(0,24);
+      const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#72f5c2"/><stop offset="1" stop-color="#7567ff"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="#10131d"/><circle cx="256" cy="220" r="142" fill="url(#g)"/><text x="256" y="275" text-anchor="middle" font-family="Arial" font-size="150" font-weight="700" fill="#10131d">${label.slice(0,1).toUpperCase()}</text><text x="256" y="430" text-anchor="middle" font-family="Arial" font-size="30" fill="#fff">${label}</text></svg>`;
+      return {svg};
+    }
+    default: throw new Error(`Action non prise en charge : ${action}`);
+  }
+}
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok",{headers:corsHeaders});
+  if (req.method !== "POST") return json({error:"Méthode non autorisée."},405);
+  try {
+    const user=await userFromRequest(req);
+    const body=await req.json();
+    const action=String(body?.action||"");
+    if(!action) throw new Error("Action manquante.");
+    const result=await handleAction(action,body,user);
+    return json(result);
+  } catch(error) {
+    const message=error instanceof Error ? error.message : "Erreur serveur inattendue.";
+    console.error("generate-and-deploy:",message);
+    const status=/Session utilisateur|Session expirée|non autorisé/i.test(message)?401:400;
+    return json({error:message},status);
+  }
+});
