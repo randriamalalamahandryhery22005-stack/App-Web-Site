@@ -159,3 +159,11 @@ button:disabled::before{content:"";width:13px;height:13px;flex:0 0 13px;border:2
 .wizard-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.summary-item{min-width:0;padding:13px 14px;border:1px solid rgba(255,255,255,.1);border-radius:12px;background:rgba(255,255,255,.035)}.summary-item span{display:block;margin-bottom:6px;color:#9eacc0;font-size:11px}.summary-item strong{display:block;color:#eef5ff;font-size:13px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap;max-height:110px;overflow:auto}
 .wizard-actions{display:flex;align-items:center;gap:12px;padding-top:17px;border-top:1px solid rgba(255,255,255,.09)}.wizard-actions .wizard-page-count{flex:1;text-align:center;color:#9eacc0;font-size:12px}.wizard-actions button{min-width:125px}.wizard-actions button:disabled{opacity:.4;cursor:not-allowed}
 @media(max-width:650px){.wizard-shell{padding:14px}.wizard-steps{gap:5px}.wizard-step{justify-content:center;padding:9px 4px;flex-direction:column;gap:5px}.wizard-step b{font-size:10px}.wizard-step span{width:25px;height:25px}.wizard-form-grid,.wizard-summary{grid-template-columns:1fr}.wizard-form-grid .wide{grid-column:auto}.wizard-actions{flex-wrap:wrap}.wizard-actions .wizard-page-count{order:3;flex-basis:100%}.wizard-actions button{flex:1;min-width:0}}
+
+/* Update Manager — Android source-preserving update flow */
+.apk-update-dialog{margin:18px 0;border:1px solid rgba(117,103,255,.45);background:linear-gradient(145deg,#171a30,#111824);box-shadow:0 18px 48px #0005}
+.apk-update-dialog textarea{width:100%;min-height:130px;resize:vertical;margin:8px 0 14px}
+.apk-update-preview{margin-top:16px;padding:16px;border:1px solid rgba(57,255,20,.28);border-radius:14px;background:rgba(57,255,20,.055)}
+.apk-update-preview p{font-size:13px;line-height:1.55}
+.apk-update-preview button{margin-top:8px}
+.apk-project-card{min-width:0}

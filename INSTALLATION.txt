@@ -190,3 +190,51 @@ MISE À JOUR V4.2 — ACTIVATION AUTOMATIQUE GITHUB + VERCEL
 - La connexion automatique s'appuie sur les secrets serveur `GITHUB_TOKEN` et `VERCEL_TOKEN` déjà configurés dans Supabase Edge Function. Ce mécanisme n'est PAS un OAuth personnel GitHub/Vercel : les utilisateurs ne relient pas individuellement leurs comptes, et l'application ne doit jamais demander ni stocker leurs mots de passe ou jetons personnels.
 - Si l'un des secrets est absent, expiré ou insuffisant, l'utilisateur accède quand même à l'espace de création, mais la publication ou les actions dépendantes peuvent échouer. Le message d'erreur est affiché dans l'application; corrigez les secrets côté Supabase.
 - La session de l'utilisateur App Web Site reste gérée par Supabase Auth. La reconnexion automatique GitHub/Vercel ne remplace pas la connexion au compte App Web Site.
+
+======================================================================
+UPDATE MANAGER — ANDROID PROJECTS (ADD-ON)
+======================================================================
+
+1. In Supabase SQL Editor, run the new migration file:
+   supabase/update-manager-migration.sql
+   Do this once, after the existing app-web-site-pro-schema.sql.
+
+2. Deploy the updated Supabase Edge Function:
+   supabase/functions/generate-and-deploy/index.ts
+
+3. Commit and push the updated GitHub workflow:
+   .github/workflows/build-android.yml
+
+4. IMPORTANT — stable Android update signing:
+   To install a new APK over an already installed APK, Android requires
+   the same package ID AND the same signing certificate for every version.
+   Configure these four GitHub Actions repository secrets once:
+     ANDROID_KEYSTORE_BASE64
+     ANDROID_KEYSTORE_PASSWORD
+     ANDROID_KEY_ALIAS
+     ANDROID_KEY_PASSWORD
+   Use one permanent release keystore and never replace it. Back it up
+   securely. If these secrets are missing, the workflow falls back to a
+   debug-signed APK; that fallback is for testing and is not guaranteed
+   to update-install over a previously installed build.
+
+5. Existing APK builds created before this Update Manager migration do not
+   automatically have a saved editable source project. Newly generated
+   APK projects will have a persistent source folder and version history.
+
+6. Android always requires the device owner to confirm the APK update in
+   Android's package installer. Silent installation is not supported for
+   ordinary sideloaded APKs. Push notifications while the app is closed
+   additionally require Firebase Cloud Messaging credentials and app-side
+   native integration; this migration does not silently claim that feature.
+
+To create the permanent Android release keystore (run once on a trusted
+computer, then keep the file and passwords in a secure backup):
+  keytool -genkeypair -v -keystore release-upload.jks -keyalg RSA \
+    -keysize 2048 -validity 10000 -alias upload
+Encode the file as one Base64 line on Linux:
+  base64 -w 0 release-upload.jks
+Save that output as the GitHub Actions secret ANDROID_KEYSTORE_BASE64.
+Use the keystore password as ANDROID_KEYSTORE_PASSWORD, alias `upload` as
+ANDROID_KEY_ALIAS, and its key password as ANDROID_KEY_PASSWORD. Never
+regenerate or replace this keystore after distributing an APK.
