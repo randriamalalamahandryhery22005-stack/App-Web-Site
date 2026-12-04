@@ -236,6 +236,26 @@ function safeName(value:string) {
     .toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48);
   return slug || "mon-projet";
 }
+function inferAndroidPermissions(prompt:string, files:any[], existing:string[] = []):string[] {
+  const permissionText=[prompt,...files.map((f:any)=>String(f.data||""))].join("\n").toLowerCase();
+  const permissions=[...new Set(existing)];
+  const add=(name:string)=>{if(!permissions.includes(name))permissions.push(name);};
+  const has=(pattern:RegExp)=>pattern.test(permissionText);
+  if(has(/\b(camera|caméra|prendre des photos|photographier|scanner|qr code|code.?barre|capture vidéo|video recording)\b/))add("android.permission.CAMERA");
+  if(has(/\b(micro|microphone|voice|voix|audio recording|enregistrer.*son|dictée|speech recognition|reconnaissance vocale)\b/))add("android.permission.RECORD_AUDIO");
+  if(has(/\b(gps|géolocalisation|geolocation|localisation|location|position actuelle|nearby|à proximité|itinéraire|navigation)\b/))for(const p of ["android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"])add(p);
+  if(has(/\b(contact|contacts|carnet d'adresses|address book)\b/))for(const p of ["android.permission.READ_CONTACTS","android.permission.WRITE_CONTACTS"])add(p);
+  if(has(/\b(calendar|calendrier|agenda|événement|rendez-vous)\b/))for(const p of ["android.permission.READ_CALENDAR","android.permission.WRITE_CALENDAR"])add(p);
+  if(has(/\b(send sms|envoi.*sms|envoyer.*sms|read sms|lire.*sms|messages texte)\b/))add("android.permission.SEND_SMS");
+  if(has(/\b(phone call|appel téléphonique|passer un appel|call phone|numéro de téléphone)\b/))add("android.permission.CALL_PHONE");
+  if(has(/\b(notification|notifications|push notification|alerte)\b/))add("android.permission.POST_NOTIFICATIONS");
+  if(has(/\b(bluetooth|bluetooth le|appareil bluetooth)\b/))for(const p of ["android.permission.BLUETOOTH_SCAN","android.permission.BLUETOOTH_CONNECT"])add(p);
+  if(has(/\b(nfc|paiement sans contact)\b/))add("android.permission.NFC");
+  if(has(/\b(fingerprint|empreinte|biometric|biométrique|face id|reconnaissance faciale)\b/))add("android.permission.USE_BIOMETRIC");
+  if(has(/\b(health sensor|capteur cardiaque|fréquence cardiaque|body sensor)\b/))add("android.permission.BODY_SENSORS");
+  if(has(/\b(photo library|gallery|galerie|photos et vidéos|médias du téléphone|media files)\b/))for(const p of ["android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"])add(p);
+  return permissions;
+}
 function fileMap(files:any) {
   if (Array.isArray(files)) return Object.fromEntries(files.filter((f:any)=>f && typeof f.file==="string" && typeof f.data==="string").map((f:any)=>[f.file,f.data]));
   return files && typeof files==="object" ? files : {};
@@ -394,55 +414,84 @@ async function handleAction(action:string, body:any, user:any) {
       if(!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$/.test(packageId)) throw new Error("Identifiant Android invalide.");
       const appPrompt=String(body.prompt||"");
       const files=await generateFiles(appPrompt,"Français","Android");
-      // Add only the Android permissions that match features explicitly requested
-      // in the app description or generated source. Never grant every permission.
-      const permissionText=[appPrompt,...files.map((f:any)=>String(f.data||""))].join("\n").toLowerCase();
-      const androidPermissions:string[]=[];
-      const addPermission=(name:string)=>{if(!androidPermissions.includes(name))androidPermissions.push(name);};
-      const has=(pattern:RegExp)=>pattern.test(permissionText);
-      if(has(/\b(camera|caméra|prendre des photos|photographier|scanner|qr code|code.?barre|capture vidéo|video recording)\b/))
-        addPermission("android.permission.CAMERA");
-      if(has(/\b(micro|microphone|voice|voix|audio recording|enregistrer.*son|dictée|speech recognition|reconnaissance vocale)\b/))
-        addPermission("android.permission.RECORD_AUDIO");
-      if(has(/\b(gps|géolocalisation|geolocation|localisation|location|position actuelle|nearby|à proximité|itinéraire|navigation)\b/))
-        for(const p of ["android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"])addPermission(p);
-      if(has(/\b(contact|contacts|carnet d'adresses|address book)\b/))
-        for(const p of ["android.permission.READ_CONTACTS","android.permission.WRITE_CONTACTS"])addPermission(p);
-      if(has(/\b(calendar|calendrier|agenda|événement|rendez-vous)\b/))
-        for(const p of ["android.permission.READ_CALENDAR","android.permission.WRITE_CALENDAR"])addPermission(p);
-      if(has(/\b(send sms|envoi.*sms|envoyer.*sms|read sms|lire.*sms|messages texte)\b/))
-        addPermission("android.permission.SEND_SMS");
-      if(has(/\b(phone call|appel téléphonique|passer un appel|call phone|numéro de téléphone)\b/))
-        addPermission("android.permission.CALL_PHONE");
-      if(has(/\b(notification|notifications|push notification|alerte)\b/))
-        addPermission("android.permission.POST_NOTIFICATIONS");
-      if(has(/\b(bluetooth|bluetooth le|appareil bluetooth)\b/))
-        for(const p of ["android.permission.BLUETOOTH_SCAN","android.permission.BLUETOOTH_CONNECT"])addPermission(p);
-      if(has(/\b(nfc|paiement sans contact)\b/))addPermission("android.permission.NFC");
-      if(has(/\b(fingerprint|empreinte|biometric|biométrique|face id|reconnaissance faciale)\b/))
-        addPermission("android.permission.USE_BIOMETRIC");
-      if(has(/\b(health sensor|capteur cardiaque|fréquence cardiaque|body sensor)\b/))
-        addPermission("android.permission.BODY_SENSORS");
-      if(has(/\b(photo library|gallery|galerie|photos et vidéos|médias du téléphone|media files)\b/))
-        for(const p of ["android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"])addPermission(p);
-      const buildId=crypto.randomUUID();
+      const androidPermissions=inferAndroidPermissions(appPrompt,files);
+      const appProjectId=crypto.randomUUID(), buildId=crypto.randomUUID();
       const repoOwner=requiredEnv("GITHUB_BUILD_OWNER"), repoName=requiredEnv("GITHUB_BUILD_REPO");
-      const path=`apk-projects/${buildId}/`;
+      const projectPath=`apk-projects/${appProjectId}`;
       const pkg={name:safeName(appName),version:"1.0.0",private:true,type:"module",scripts:{},dependencies:{"@capacitor/core":"^7.0.0","@capacitor/cli":"^7.0.0","@capacitor/android":"^7.0.0","@capacitor/assets":"^3.0.5","sharp":"^0.33.5"}};
       const cap={appId:packageId,appName,webDir:"www"};
       const projectFiles=[{file:"package.json",data:JSON.stringify(pkg,null,2)},{file:"capacitor.config.json",data:JSON.stringify(cap,null,2)},
         ...files.map((f:any)=>({file:`www/${f.file}`,data:f.data})),
         {file:"android-permissions.json",data:JSON.stringify(androidPermissions,null,2)},
-        {file:"www/assets/user-logo-data.txt",data:String(body.logo||"")}];
-      await pushGithubFiles(repoOwner,repoName,"main",projectFiles,"Créer le projet Android",path);
-      await rest("app_builds",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({id:buildId,owner_id:uid,app_name:appName,package_id:packageId,status:"queued"})});
+        {file:"www/assets/user-logo-data.txt",data:String(body.logo||"")},
+        {file:"android-version.json",data:JSON.stringify({versionName:"1.0.0",versionCode:1},null,2)}];
+      await pushGithubFiles(repoOwner,repoName,"main",projectFiles,"Créer le projet Android",`${projectPath}/`);
+      await rest("android_projects",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({id:appProjectId,owner_id:uid,app_name:appName,package_id:packageId,github_owner:repoOwner,github_repo:repoName,github_branch:"main",github_path:projectPath,source_files:files,android_permissions:androidPermissions,logo_data:String(body.logo||""),version_name:"1.0.0",version_code:1,status:"building"})});
+      await rest("app_builds",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({id:buildId,owner_id:uid,app_project_id:appProjectId,app_name:appName,package_id:packageId,version_name:"1.0.0",version_code:1,status:"queued"})});
       const ghToken=requiredEnv("GITHUB_TOKEN");
       const wf=await fetch(`https://api.github.com/repos/${repoOwner}/${repoName}/actions/workflows/build-android.yml/dispatches`,{
         method:"POST",headers:{Authorization:`Bearer ${ghToken}`,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
-        body:JSON.stringify({ref:"main",inputs:{build_id:buildId,project_path:`${path.slice(0,-1)}`}})
+        body:JSON.stringify({ref:"main",inputs:{build_id:buildId,project_path:projectPath}})
       });
       if(!wf.ok) {const t=await wf.text();throw new Error(`Impossible de lancer GitHub Actions (${wf.status}) : ${t.slice(0,300)}`);}
-      return {buildId};
+      return {buildId,appProjectId,versionName:"1.0.0"};
+    }
+    case "propose-apk-update": {
+      const rows=await rest(`android_projects?id=eq.${encodeURIComponent(body.appProjectId)}&owner_id=eq.${uid}&select=*`);
+      if(!rows.length) throw new Error("Projet Android introuvable ou source indisponible.");
+      const app=rows[0];
+      const source=Array.isArray(app.source_files)?app.source_files:[];
+      if(!source.length) throw new Error("Le code source sauvegardé est absent. Impossible de modifier ce projet sans recréer sa base.");
+      const sourceText=source.map((f:any)=>`\n--- ${f.file} ---\n${f.data}`).join("\n");
+      const prompt=`Tu modifies une application Android existante. CONSERVATION OBLIGATOIRE : garde le nom, l'identifiant package, l'architecture, toutes les fonctions existantes et le design sauf demande explicite. Ne repars jamais de zéro. N'ajoute que les changements demandés et corrige les incompatibilités. Demande de mise à jour : ${String(body.prompt||"")}\n\nSOURCE ACTUELLE COMPLÈTE :\n${sourceText}`;
+      const files=await generateFiles(prompt,"Français","Android");
+      return {files,app:{id:app.id,app_name:app.app_name,package_id:app.package_id,version_name:app.version_name,version_code:app.version_code}};
+    }
+    case "start-apk-update": {
+      const rows=await rest(`android_projects?id=eq.${encodeURIComponent(body.appProjectId)}&owner_id=eq.${uid}&select=*`);
+      if(!rows.length) throw new Error("Projet Android introuvable.");
+      const app=rows[0];
+      const files=validateFiles(body.files);
+      const nextCode=Number(app.version_code||1)+1;
+      const oldParts=String(app.version_name||"1.0.0").split(".").map((n:string)=>Number(n)||0);
+      while(oldParts.length<3) oldParts.push(0);
+      oldParts[2]+=1;
+      const nextName=oldParts.join(".");
+      await rest("android_project_versions",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({app_project_id:app.id,owner_id:uid,version_name:app.version_name,version_code:app.version_code,source_files:app.source_files,android_permissions:app.android_permissions||[]})});
+      const projectPath=app.github_path;
+      const androidPermissions=inferAndroidPermissions(String(body.prompt||""),files,app.android_permissions||[]);
+      const projectFiles=[...files.map((f:any)=>({file:`www/${f.file}`,data:f.data})),
+        {file:"android-permissions.json",data:JSON.stringify(androidPermissions,null,2)},
+        {file:"android-version.json",data:JSON.stringify({versionName:nextName,versionCode:nextCode},null,2)}];
+      await pushGithubFiles(app.github_owner,app.github_repo,app.github_branch,projectFiles,`Mise à jour ${app.app_name} v${nextName}`,`${projectPath}/`);
+      const buildId=crypto.randomUUID();
+      await rest(`android_projects?id=eq.${app.id}&owner_id=eq.${uid}`,{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({source_files:files,android_permissions:androidPermissions,version_name:nextName,version_code:nextCode,status:"building",updated_at:new Date().toISOString()})});
+      await rest("app_builds",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({id:buildId,owner_id:uid,app_project_id:app.id,app_name:app.app_name,package_id:app.package_id,version_name:nextName,version_code:nextCode,status:"queued"})});
+      const ghToken=requiredEnv("GITHUB_TOKEN");
+      const wf=await fetch(`https://api.github.com/repos/${app.github_owner}/${app.github_repo}/actions/workflows/build-android.yml/dispatches`,{
+        method:"POST",headers:{Authorization:`Bearer ${ghToken}`,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
+        body:JSON.stringify({ref:app.github_branch,inputs:{build_id:buildId,project_path:projectPath}})
+      });
+      if(!wf.ok) {const t=await wf.text();throw new Error(`Impossible de lancer la compilation de mise à jour (${wf.status}) : ${t.slice(0,300)}`);}
+      return {buildId,appProjectId:app.id,versionName:nextName,versionCode:nextCode};
+    }
+    case "list-android-projects": {
+      const apps=await rest(`android_projects?owner_id=eq.${uid}&select=id,app_name,package_id,version_name,version_code,status,created_at,updated_at,github_owner,github_repo,github_path&order=updated_at.desc&limit=100`);
+      for(const app of apps){
+        const builds=await rest(`app_builds?app_project_id=eq.${app.id}&owner_id=eq.${uid}&select=id,status,version_name,version_code,storage_path,file_size,error_message,created_at,updated_at&order=created_at.desc&limit=1`);
+        app.latest_build=builds?.[0]||null;
+        if(app.latest_build?.storage_path) app.latest_build.download_url=await signedApkUrl(app.latest_build.storage_path);
+        app.source_url=`https://github.com/${app.github_owner}/${app.github_repo}/tree/${encodeURIComponent(app.github_branch||"main")}/${app.github_path}`;
+      }
+      const legacy_builds=await rest(`app_builds?owner_id=eq.${uid}&app_project_id=is.null&select=id,app_name,package_id,status,download_url,storage_path,file_size,error_message,created_at&order=created_at.desc&limit=100`);
+      for(const b of legacy_builds) if(b.storage_path) b.download_url=await signedApkUrl(b.storage_path);
+      return {apps,legacy_builds};
+    }
+    case "android-version-history": {
+      const rows=await rest(`android_projects?id=eq.${encodeURIComponent(body.appProjectId)}&owner_id=eq.${uid}&select=id`);
+      if(!rows.length) throw new Error("Projet Android introuvable.");
+      const versions=await rest(`android_project_versions?app_project_id=eq.${encodeURIComponent(body.appProjectId)}&owner_id=eq.${uid}&select=id,version_name,version_code,created_at&order=version_code.desc&limit=50`);
+      return {versions};
     }
     case "get-apk-build": {
       const rows=await rest(`app_builds?id=eq.${body.buildId}&owner_id=eq.${uid}&select=*`);
