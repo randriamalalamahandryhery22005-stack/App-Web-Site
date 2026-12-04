@@ -13,7 +13,7 @@ Dans Supabase > SQL Editor, exécutez une seule fois le fichier supabase/app-web
 Dans Supabase > Authentication > Providers, activez Email. Pour les tests, vous pouvez désactiver temporairement la confirmation email; pour la production, gardez la confirmation activée et configurez Site URL + Redirect URLs avec le domaine exact de votre application.
 
 4) SECRETS EDGE FUNCTION
-Conservez GEMINI_API_KEY, GEMINI_MODEL, GITHUB_TOKEN et VERCEL_TOKEN. Ajoutez APP_SERVICE_ROLE_KEY (Project Settings > API Keys > Secret key `sb_secret_...`). Le code Edge Function lit exactement ce nom. Ne placez JAMAIS cette clé dans app.js, HTML ou GitHub public. SUPABASE_URL est fourni automatiquement par Supabase; sinon ajoutez https://uhlapuxghvatorchvqen.supabase.co.
+Conservez GEMINI_API_KEY, GEMINI_MODEL, GITHUB_TOKEN et VERCEL_TOKEN. Pour la compilation APK, ajoutez aussi `APP_SUPABASE_URL` et `APP_SUPABASE_SERVICE_ROLE_KEY` dans GitHub > Settings > Secrets and variables > Actions. Ces deux noms sont lus par le workflow Android. Ne confondez pas ces secrets GitHub avec les secrets Edge Function. Ne placez JAMAIS cette clé dans app.js, HTML ou GitHub public. SUPABASE_URL est fourni automatiquement par Supabase; sinon ajoutez https://uhlapuxghvatorchvqen.supabase.co.
 GEMINI_MODEL par défaut: gemini-3.8-flash. Le Free Tier Gemini est limité, soumis à quotas et peut changer; aucune gratuité illimitée n'est garantie.
 
 5) DÉPLOIEMENT
@@ -145,3 +145,15 @@ MISE À JOUR
 3. Déployez à nouveau l'Edge Function :
    supabase functions deploy generate-and-deploy --project-ref uhlapuxghvatorchvqen
 4. Rechargez le site / l'application, ouvrez « Créer une application APK » et vérifiez la bibliothèque « Mes projets Android ».
+
+
+MISE À JOUR STABILITÉ APK + CONNEXIONS SÉQUENTIELLES
+- Après connexion au compte APP WEB SITE, l'espace reste verrouillé jusqu'à la vérification GitHub, puis Vercel, dans cet ordre.
+- Les contrôles valident les jetons serveur `GITHUB_TOKEN` et `VERCEL_TOKEN` stockés dans Supabase. Les liens GitHub/Vercel ouvrent les pages de gestion des jetons; ce n'est pas un OAuth individuel par utilisateur.
+- Le badge de compte affiche « Compte actif » et ne montre plus l'adresse email.
+- Le package Android est calculé automatiquement à partir du nom, en minuscules sans accents ni espaces. Exemple : « Mada Tafa » devient `com.madatafa.app`. Le champ est en lecture seule et le serveur recalcule lui-même l'identifiant.
+- Avant compilation, l'IA effectue une passe QA supplémentaire. Le contrôle refuse les fichiers vides ou incomplets et vérifie le contenu HTML, le CSS et le JavaScript. Les références locales `./style.css` et `./app.js` sont ajoutées si elles manquent.
+- Le suivi de compilation attend jusqu'à 40 minutes. Les projets restent dans « Mes projets Android » même si l'utilisateur quitte l'écran.
+- GitHub Actions doit avoir les secrets `APP_SUPABASE_URL` et `APP_SUPABASE_SERVICE_ROLE_KEY`. Le bucket `generated-apks` doit exister et être privé.
+- Après remplacement des fichiers, redéployez la fonction Edge : `supabase functions deploy generate-and-deploy`.
+- Le workflow Android utilisé est `.github/workflows/build-android.yml`; vérifiez qu'il est actif dans GitHub Actions.
