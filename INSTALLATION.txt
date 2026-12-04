@@ -160,3 +160,26 @@ MISE À JOUR STABILITÉ APK + CONNEXIONS SÉQUENTIELLES
 
 
 CORRECTION SURCHARGE IA : redéployer la fonction generate-and-deploy. Le modèle principal est GEMINI_MODEL (par défaut gemini-3.8-flash) et le modèle de secours GEMINI_FALLBACK_MODEL (par défaut gemini-3.5-flash-lite). Aucun nouveau secret n’est obligatoire.
+
+
+============================================================
+MISE À JOUR V4.1 — CONNEXION MÉMORISÉE + PROGRESSION
+============================================================
+- Après une vérification réussie GitHub puis Vercel, l'application mémorise
+  localement ces états pour le compte Supabase courant. Au prochain login sur
+  le même navigateur/appareil, l'écran de connexion des services est ignoré.
+  La session Supabase utilise son stockage persistant par défaut.
+- Cette mémorisation n'est pas un OAuth GitHub/Vercel individuel : les contrôles
+  vérifient toujours les jetons serveur GITHUB_TOKEN et VERCEL_TOKEN configurés
+  par l'administrateur. Les jetons ne sont jamais enregistrés dans le navigateur.
+  Changer de navigateur/appareil ou effacer les données locales nécessite une
+  nouvelle vérification. Déconnexion efface le cache de vérification du compte.
+- Website Studio affiche les étapes de génération, aperçu et publication.
+  Android Studio affiche la barre de progression et l'état du build GitHub.
+- La fenêtre d'attente active de l'APK est limitée à environ 2 minutes. Si
+  GitHub Actions n'a pas terminé, le build continue en arrière-plan et reste
+  visible dans Mes projets Android. La barre n'annonce 100 % qu'après réception
+  de l'APK terminé. Aucun système ne peut garantir 2 minutes : démarrage du runner,
+  files d'attente GitHub, quota IA et durée Gradle dépendent de services externes.
+- Les projets Website restent dans Mes projets et les builds APK dans Mes projets
+  Android, avec leurs statuts et liens disponibles selon le résultat.

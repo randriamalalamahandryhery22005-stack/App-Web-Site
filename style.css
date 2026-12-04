@@ -85,3 +85,17 @@ button:disabled::before{content:"";width:13px;height:13px;flex:0 0 13px;border:2
 @media(max-width:620px){.apk-project-head{align-items:flex-start}.apk-project-actions>*{flex:1 1 100%}.apk-library .section-head{align-items:flex-start;flex-wrap:wrap}}
 
 #apkPackage[readonly]{opacity:.82;cursor:not-allowed;border-style:dashed}.connect-card button,.connect-card a{min-width:0}.connect-card button:disabled{opacity:.45;cursor:not-allowed}@media(max-width:650px){.connect-card{grid-template-columns:42px minmax(0,1fr);}.connect-card a,.connect-card button{grid-column:2;justify-self:stretch;width:100%}}
+
+/* V4.1 — clear generation progress and project workspace polish */
+.apk-progress{margin:18px 0;padding:18px;border:1px solid #31513c;border-radius:16px;background:linear-gradient(145deg,#10251c,#111827);box-shadow:0 12px 30px #0003}
+.apk-progress-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.apk-progress-head strong{font-size:14px}.apk-progress-head span{font-weight:800;color:var(--neon);font-variant-numeric:tabular-nums}
+.progress-track{height:11px;overflow:hidden;border-radius:999px;background:#273345;border:1px solid #435267}
+#apkProgressBar,#websiteProgressBar{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#19b95b,#b6ff8a);box-shadow:0 0 14px #39ff1470;transition:width .35s ease}
+.apk-progress ol{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:0;margin:15px 0 0;list-style:none;counter-reset:progress}
+.apk-progress li{counter-increment:progress;position:relative;padding:27px 8px 8px;border:1px solid #344256;border-radius:10px;color:#9ba9bb;font-size:11px;line-height:1.4}
+.apk-progress li:before{content:counter(progress);position:absolute;top:7px;left:8px;width:15px;height:15px;border-radius:50%;display:grid;place-items:center;background:#293548;color:#dbe5f0;font-size:9px;font-weight:800}
+.apk-progress li.done{border-color:#287747;color:#c9f5d3}.apk-progress li.done:before{content:'✓';background:#1d9b50;color:#fff}
+.apk-progress li.active{border-color:var(--neon);color:#fff;box-shadow:inset 0 0 0 1px #39ff1430}
+.mode-grid{align-items:stretch}.mode-card{min-height:190px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;text-align:left;padding:22px;border:1px solid var(--stroke);border-radius:18px;background:linear-gradient(145deg,#172638,#101722);transition:transform .18s,border-color .18s}.mode-card:hover{transform:translateY(-3px);border-color:var(--neon)}.mode-card strong{font-size:18px}.mode-card span:not(.mode-icon){color:#aab7c7;font-size:12px;line-height:1.5}.mode-card b{margin-top:auto;color:var(--neon);font-size:12px}.mode-icon{font-size:30px}
+@media(max-width:760px){.apk-progress ol{grid-template-columns:1fr 1fr}.apk-progress li:last-child{grid-column:1/-1}.apk-progress-head{align-items:flex-start;flex-direction:column}.mode-card{min-height:160px}}
