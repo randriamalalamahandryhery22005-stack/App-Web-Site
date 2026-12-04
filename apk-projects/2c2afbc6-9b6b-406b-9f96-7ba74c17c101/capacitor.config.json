@@ -1,0 +1,11 @@
+{
+  "appId": "com.appwebsite.madaapp",
+  "appName": "Mada Tafa RS",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
