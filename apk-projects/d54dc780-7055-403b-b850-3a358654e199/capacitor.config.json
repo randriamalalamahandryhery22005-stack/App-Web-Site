@@ -1,0 +1,11 @@
+{
+  "appId": "com.appwebsiteco.madaapp",
+  "appName": "Shop Mada",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
