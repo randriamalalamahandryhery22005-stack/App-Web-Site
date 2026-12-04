@@ -22,6 +22,13 @@ function slugify(value: string) {
     .slice(0, 48) || "mon-site";
 }
 
+function androidPackageId(value: string) {
+  let part = value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  if (!part) part = 'application';
+  if (!/^[a-z]/.test(part)) part = `app${part}`;
+  return `com.${part.slice(0, 45)}.app`;
+}
+
 function getTeamQuery() {
   const teamId = Deno.env.get("VERCEL_TEAM_ID");
   return teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
@@ -432,6 +439,20 @@ async function ownedProject(userId:string, projectId:string) { const rows=await 
 async function saveVersion(project:any, files:any[], userId:string) { await dbRequest("project_versions",{method:"POST",body:JSON.stringify({project_id:project.id,owner_id:userId,version:project.version||1,files})}); }
 async function updateGithubFiles(project:any, files:any[]) { const token=Deno.env.get("GITHUB_TOKEN"); if(!token) throw new Error("GITHUB_TOKEN manquant."); const checked=validateFiles(files); for(const f of checked){ const path=`/repos/${encodeURIComponent(project.github_owner)}/${encodeURIComponent(project.github_repo)}/contents/${encodeURIComponent(f.file)}`; let old:any=null; try{old=await githubRequest(path,token)}catch{} await githubRequest(path,token,{method:"PUT",body:JSON.stringify({message:`Update ${f.file} — App Web Site`,content:base64EncodeUtf8(f.data),branch:project.github_branch||"main",...(old?.sha?{sha:old.sha}:{})})}); } return checked; }
 async function deployExistingProject(project:any, files:any[]) { const token=Deno.env.get("VERCEL_TOKEN"); if(!token) throw new Error("VERCEL_TOKEN manquant."); const team=getTeamQuery(); const response=await fetch(`https://api.vercel.com/v13/deployments${team}`,{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({name:project.vercel_name,project:project.vercel_project_id,target:"production",files:validateFiles(files).map(f=>({file:f.file,data:base64EncodeUtf8(f.data),encoding:"base64"})),projectSettings:{framework:null}})}); const raw=await response.text(); let d:any={};try{d=raw?JSON.parse(raw):{}}catch{} if(!response.ok)throw new Error(d?.error?.message||`Vercel deployment HTTP ${response.status}`); return d; }
+function ensureAndroidAssetReferences(input:any[]) {
+  const files = validateFiles(input);
+  let html = files.find((f:any)=>f.file==="index.html")!.data;
+  if (!/href=["'][^"']*style\.css(?:\?[^"']*)?["']/i.test(html)) {
+    const link = '<link rel="stylesheet" href="./style.css">';
+    html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${link}</head>`) : `${link}${html}`;
+  }
+  if (!/src=["'][^"']*app\.js(?:\?[^"']*)?["']/i.test(html)) {
+    const script = '<script src="./app.js" defer></script>';
+    html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${script}</body>`) : `${html}${script}`;
+  }
+  return files.map((f:any)=>f.file==="index.html"?{...f,data:html}:f);
+}
+
 function inspectSiteFiles(input:any[]) {
   const files = validateFiles(input);
   const html = files.find((f:any)=>f.file==="index.html")?.data || "";
@@ -442,8 +463,13 @@ function inspectSiteFiles(input:any[]) {
   if (!/<head[\s>]/i.test(html) || !/<\/head>/i.test(html)) issues.push("index.html: structure <head> incomplète.");
   if (!/<body[\s>]/i.test(html) || !/<\/body>/i.test(html)) issues.push("index.html: structure <body> incomplète.");
   if (!/<title[\s>]/i.test(html)) issues.push("index.html: titre SEO <title> manquant.");
-  if (/href=["']style\.css["']/i.test(html) === false && !/<style[\s>]/i.test(html)) issues.push("index.html: feuille style.css non référencée et aucun style intégré.");
-  if (/src=["']app\.js["']/i.test(html) === false && js.trim() && !/<script[\s>]/i.test(html)) issues.push("index.html: app.js non référencé.");
+  if (!/href=["'][^"']*style\.css(?:\?[^"']*)?["']/i.test(html) && !/<style[\s>]/i.test(html)) issues.push("index.html: feuille style.css non référencée.");
+  if (!/src=["'][^"']*app\.js(?:\?[^"']*)?["']/i.test(html)) issues.push("index.html: app.js non référencé.");
+  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  const bodyContent = (bodyMatch?.[1] || "").replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<!--([\s\S]*?)-->/g, "").trim();
+  if (bodyContent.replace(/<[^>]+>/g, "").trim().length < 12 && !/<(main|section|header|nav|form|div|article)[\s>]/i.test(bodyContent) && !/(createElement|innerHTML|insertAdjacentHTML|document\.write)/i.test(js)) issues.push("index.html: contenu visible insuffisant; risque de page blanche.");
+  if (css.trim().length < 80) issues.push("style.css: feuille de style vide ou trop courte.");
+  if (js.trim().length < 120) issues.push("app.js: logique applicative absente ou trop courte.");
   let depth=0; for (const ch of css) { if(ch==="{") depth++; else if(ch==="}") depth--; if(depth<0){issues.push("style.css: accolade fermante sans ouverture.");break;} } if(depth>0) issues.push("style.css: accolades CSS non équilibrées.");
   try { new Function(js); } catch (e) { issues.push(`app.js: erreur de syntaxe JavaScript — ${e instanceof Error?e.message:String(e)}`); }
   const ids=[...html.matchAll(/\bid=["']([^"']+)["']/gi)].map(m=>m[1]);
@@ -481,9 +507,8 @@ async function generateAndroidLogo(appName:string, description:string) {
 }
 
 async function createAndroidBuild(userId:string, body:any) {
-  const appName=String(body.appName||'').trim(); const packageId=String(body.packageId||'').trim(); const prompt=String(body.prompt||'').trim();
+  const appName=String(body.appName||'').trim(); const packageId=androidPackageId(appName); const prompt=String(body.prompt||'').trim();
   if(appName.length<2||appName.length>50) throw new Error("Le nom de l'application doit contenir entre 2 et 50 caractères.");
-  if(!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,5}$/.test(packageId)) throw new Error("Identifiant Android invalide. Exemple : com.exemple.application");
   if(prompt.length<20||prompt.length>30000) throw new Error("La description doit contenir entre 20 et 30000 caractères.");
   const owner= Deno.env.get('GITHUB_BUILD_OWNER'); const repo= Deno.env.get('GITHUB_BUILD_REPO'); const token=Deno.env.get('GITHUB_TOKEN');
   if(!owner||!repo||!token) throw new Error('Configuration APK manquante : ajoutez GITHUB_BUILD_OWNER et GITHUB_BUILD_REPO dans les Secrets Supabase, et vérifiez GITHUB_TOKEN.');
@@ -510,10 +535,10 @@ PHASE C — FONCTIONNALITÉS RÉELLES : tous les boutons, liens, onglets, menus,
 PHASE D — ROBUSTESSE ANDROID : mobile-first strict, petits écrans, safe-area-inset, cibles tactiles >=44px, clavier virtuel, portrait/paysage selon la demande, tablette, accessibilité, labels, focus, aria-live, validation/échappement des entrées, aucun eval ni secret client. Prévois états loading/success/error/empty/offline et messages utiles. Pas de framework nécessitant un build web séparé. Référence correctement style.css et app.js. Aucun TODO, lorem ipsum, bouton factice ou code tronqué.
 
 LIVRABLE : retourne exactement index.html, style.css et app.js complets dans le JSON strict. La demande originale est prioritaire. L'application doit permettre de réaliser les principaux parcours sans bouton inactif ni perte de données locales.`;
-  let files=await generateFiles(system,language,'Application Android mobile');
+  let files=ensureAndroidAssetReferences(await generateFiles(system,language,'Application Android mobile'));
   const initialIssues=inspectSiteFiles(files);
   const qaPrompt=`AUDIT QA OBLIGATOIRE AVANT COMPILATION ANDROID. Tu es l'ingénieur QA principal. Vérifie la couverture de la demande originale, les parcours métier, la navigation, chaque bouton/lien/formulaire, les IDs DOM, les sélecteurs, la syntaxe JS/CSS, la persistance après rechargement, la synchronisation des onglets, la validation et l'échappement des entrées, les états chargement/vide/erreur/hors-ligne et le rendu mobile sans débordement. Corrige réellement les défauts sans supprimer de fonctionnalités ni dégrader le design. Pas de faux backend, liens #, TODO, lorem ipsum ou commandes factices. Cette passe est obligatoire même si aucun défaut syntaxique n'a été détecté.\n\nDEMANDE ORIGINALE :\n${prompt}\n\nDÉFAUTS STATIQUES :\n${initialIssues.length?initialIssues.join("\n"):'Aucun défaut syntaxique détecté; poursuivre l’audit fonctionnel.'}\n\nFICHIERS :\n${files.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
-  files=await generateFiles(qaPrompt,language,'Audit fonctionnel et amélioration QA Android');
+  files=ensureAndroidAssetReferences(await generateFiles(qaPrompt,language,'Audit fonctionnel et amélioration QA Android'));
   const remaining=inspectSiteFiles(files);
   if(remaining.length) throw new Error(`Contrôle qualité Android non validé : ${remaining.join(' ')}`);
   const buildId=crypto.randomUUID(); const projectPath=`apk-projects/${buildId}`;
@@ -572,22 +597,25 @@ serve(async (req: Request) => {
       });
       return json({ ok: true, files: restoredFiles, url: publicUrl, version: nextVersion, deploymentId: deployment.id, restoredFromVersion: rows[0].version });
     }
-    if (action === "check") {
+    if (action === "check-github" || action === "check") {
       const githubToken = Deno.env.get("GITHUB_TOKEN");
-      const vercelToken = Deno.env.get("VERCEL_TOKEN");
       if (!githubToken) throw new Error("GITHUB_TOKEN absent dans Supabase > Edge Functions > Secrets.");
-      if (!vercelToken) throw new Error("VERCEL_TOKEN absent dans Supabase > Edge Functions > Secrets.");
       const githubUser = await githubRequest("/user", githubToken);
-      const vercelResponse = await fetch("https://api.vercel.com/v2/user" + getTeamQuery(), {
-        headers: { "Authorization": `Bearer ${vercelToken}` }
-      });
-      const vercelRaw = await vercelResponse.text();
-      let vercelUser: any = {};
-      try { vercelUser = vercelRaw ? JSON.parse(vercelRaw) : {}; } catch {}
-      if (!vercelResponse.ok) {
-        throw new Error(`Vercel refuse le token (${vercelResponse.status}) : ${vercelUser?.error?.message || vercelUser?.message || "Vérifiez le VERCEL_TOKEN et le VERCEL_TEAM_ID."}`);
-      }
-      return json({ ok: true, githubLogin: githubUser.login || "GitHub", vercelUser: vercelUser.user?.username || vercelUser.user?.name || "Vercel" });
+      if (action === "check-github") return json({ ok:true, githubLogin:githubUser.login || "GitHub" });
+      const vercelToken = Deno.env.get("VERCEL_TOKEN");
+      if (!vercelToken) throw new Error("VERCEL_TOKEN absent dans Supabase > Edge Functions > Secrets.");
+      const vercelResponse = await fetch("https://api.vercel.com/v2/user" + getTeamQuery(), { headers:{ "Authorization":`Bearer ${vercelToken}` } });
+      const vercelRaw = await vercelResponse.text(); let vercelUser:any={}; try { vercelUser=vercelRaw?JSON.parse(vercelRaw):{}; } catch {}
+      if (!vercelResponse.ok) throw new Error(`Vercel refuse le token (${vercelResponse.status}) : ${vercelUser?.error?.message || vercelUser?.message || "Vérifiez le VERCEL_TOKEN et le VERCEL_TEAM_ID."}`);
+      return json({ ok:true, githubLogin:githubUser.login || "GitHub", vercelUser:vercelUser.user?.username || vercelUser.user?.name || "Vercel" });
+    }
+    if (action === "check-vercel") {
+      const vercelToken = Deno.env.get("VERCEL_TOKEN");
+      if (!vercelToken) throw new Error("VERCEL_TOKEN absent dans Supabase > Edge Functions > Secrets.");
+      const vercelResponse = await fetch("https://api.vercel.com/v2/user" + getTeamQuery(), { headers:{ "Authorization":`Bearer ${vercelToken}` } });
+      const vercelRaw = await vercelResponse.text(); let vercelUser:any={}; try { vercelUser=vercelRaw?JSON.parse(vercelRaw):{}; } catch {}
+      if (!vercelResponse.ok) throw new Error(`Vercel refuse le token (${vercelResponse.status}) : ${vercelUser?.error?.message || vercelUser?.message || "Vérifiez le VERCEL_TOKEN et le VERCEL_TEAM_ID."}`);
+      return json({ ok:true, vercelUser:vercelUser.user?.username || vercelUser.user?.name || "Vercel" });
     }
 
     if (action === "generate") {
