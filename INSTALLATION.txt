@@ -183,3 +183,10 @@ MISE À JOUR V4.1 — CONNEXION MÉMORISÉE + PROGRESSION
   files d'attente GitHub, quota IA et durée Gradle dépendent de services externes.
 - Les projets Website restent dans Mes projets et les builds APK dans Mes projets
   Android, avec leurs statuts et liens disponibles selon le résultat.
+
+MISE À JOUR V4.2 — ACTIVATION AUTOMATIQUE GITHUB + VERCEL
+- Après connexion à un compte App Web Site, l'interface masque automatiquement l'ancien panneau « Connectez vos services » et ouvre directement l'espace de création.
+- L'application vérifie en arrière-plan les actions serveur `check-github` puis `check-vercel`. Une notification avec `profile.jpg`, le titre « GitHub & Vercel » et le message « Terminés l’activation de compte. » apparaît uniquement si les deux vérifications réussissent.
+- La connexion automatique s'appuie sur les secrets serveur `GITHUB_TOKEN` et `VERCEL_TOKEN` déjà configurés dans Supabase Edge Function. Ce mécanisme n'est PAS un OAuth personnel GitHub/Vercel : les utilisateurs ne relient pas individuellement leurs comptes, et l'application ne doit jamais demander ni stocker leurs mots de passe ou jetons personnels.
+- Si l'un des secrets est absent, expiré ou insuffisant, l'utilisateur accède quand même à l'espace de création, mais la publication ou les actions dépendantes peuvent échouer. Le message d'erreur est affiché dans l'application; corrigez les secrets côté Supabase.
+- La session de l'utilisateur App Web Site reste gérée par Supabase Auth. La reconnexion automatique GitHub/Vercel ne remplace pas la connexion au compte App Web Site.
