@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#121814" />
+      <stop offset="100%" stop-color="#050806" />
+    </linearGradient>
+    <linearGradient id="neonGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00FF87" />
+      <stop offset="100%" stop-color="#60EFFF" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFD700" />
+      <stop offset="100%" stop-color="#FFA500" />
+    </linearGradient>
+    <linearGradient id="bagGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1A2E22" />
+      <stop offset="100%" stop-color="#0D1711" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="url(#neonGrad)" stroke-width="4" stroke-opacity="0.3" />
+
+  <circle cx="256" cy="256" r="190" fill="none" stroke="#00FF87" stroke-width="1.5" stroke-opacity="0.15" stroke-dasharray="8 8" />
+
+  
+  <path d="M166 186 C166 174 176 164 188 164 L324 164 C336 164 346 174 346 186 L358 402 C358 414 348 424 336 424 L176 424 C164 424 154 414 154 402 Z" fill="url(#bagGrad)" stroke="url(#neonGrad)" stroke-width="6" stroke-linejoin="round" />
+
+  
+  <path d="M206 164 L206 134 C206 106 228 84 256 84 C284 84 306 106 306 134 L306 164" fill="none" stroke="url(#neonGrad)" stroke-width="12" stroke-linecap="round" />
+
+  
+  
+  <path d="M226 220 L226 300 M216 220 L216 250 M236 220 L236 250 M216 220 C216 210 236 210 236 220" fill="none" stroke="#60EFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+  
+  
+  <path d="M286 220 L286 300 M276 226 C276 214 296 214 296 226 C296 238 276 238 276 226" fill="none" stroke="#60EFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+
+  
+  <path d="M216 332 L246 362 L302 302" fill="none" stroke="url(#neonGrad)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+
+  
+  <path d="M256 120 L264 138 L284 140 L270 154 L274 174 L256 164 L238 174 L242 154 L228 140 L248 138 Z" fill="url(#goldGrad)" />
+</svg>
