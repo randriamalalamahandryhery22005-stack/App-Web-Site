@@ -122,7 +122,7 @@ Langue : ${language}. Type : ${type}.`
           generationConfig: {
             responseMimeType: "application/json",
             responseSchema,
-            maxOutputTokens: 24000,
+            maxOutputTokens: 30000,
             temperature: 0.4
           }
         })
@@ -492,28 +492,30 @@ async function createAndroidBuild(userId:string, body:any) {
   const workflow=await githubRequest(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/build-android.yml`,token);
   if(workflow?.state && workflow.state!=='active') throw new Error('Le workflow build-android.yml est désactivé dans GitHub Actions. Activez-le dans Actions > Build Android APK.');
   const language=String(body.language||'Français').slice(0,40);
-  const system=`BRIEF PRODUIT ANDROID — ${appName}
+  const system=`DOSSIER DE CONCEPTION ET LIVRAISON — APPLICATION ANDROID ${appName}
 Identifiant Android : ${packageId}
-Langue : ${language}
+Langue de l'interface : ${language}
 
-DEMANDE UTILISATEUR :
+DEMANDE ORIGINALE DE L'UTILISATEUR (SOURCE DE VÉRITÉ — NE PAS IGNORER DE FONCTIONNALITÉ) :
 ${prompt}
 
-LIVRABLE ATTENDU : une véritable application mobile web premium, complète et exploitable, compilable avec Capacitor. Applique toutes les exigences de design, d'architecture, d'accessibilité, de sécurité, de persistance locale et de synchronisation instantanée de l'interface décrites dans tes instructions système. Analyse le métier demandé et construis les parcours de bout en bout : accueil, navigation, écrans détaillés, actions, validations, états de chargement/erreur/vide, réglages et profil si pertinents. Ne crée pas des pages inutiles pour gonfler le volume. Tous les contrôles visibles doivent fonctionner. Prévois un modèle de données cohérent et des mises à jour immédiates de l'interface. Pour les données partagées entre appareils, ne simule pas un serveur : prépare une couche d'intégration clairement isolée et signale les paramètres backend requis si l'utilisateur ne les a pas fournis. N'invente aucun compte, clé API, paiement, notification push ou service distant. Utilise une conception visuelle soignée et cohérente, avec responsive réel sur petits écrans Android. Retourne exactement index.html, style.css et app.js, complets et sans code tronqué.`;
+TU AGIS COMME UNE ÉQUIPE PRODUIT COMPLÈTE : Product Manager, architecte logiciel, directeur artistique mobile, expert UX/UI Android, développeur senior et ingénieur QA. Ne livre jamais une simple page de démonstration ni une maquette cliquable sans logique.
+
+PHASE A — COMPRÉHENSION ET COUVERTURE : transforme chaque demande explicite en écran, parcours, action et règle métier; définis les utilisateurs, objets métier, modèle de données, validations, erreurs et états vides. N'omets aucune fonctionnalité. Si une fonction exige un service externe absent, prépare une intégration clairement signalée, jamais une fausse simulation.
+
+PHASE B — DESIGN COMMERCIAL PREMIUM : interface Android haut de gamme, identité visuelle mémorable, palette et typographie cohérentes, hiérarchie visuelle soignée, navigation intuitive, accueil adapté au métier, cartes, listes, détails, formulaires et tableaux de bord utiles. Icônes SVG homogènes, micro-animations, transitions, loaders, skeletons, toasts et confirmations. Aucun texte coupé, chevauchement, espace vide injustifié ou contrôle décoratif.
+
+PHASE C — FONCTIONNALITÉS RÉELLES : tous les boutons, liens, onglets, menus, filtres, recherches et formulaires doivent fonctionner. Implémente CRUD des données principales, validations, confirmations destructives, recherche/tri/filtres, calculs cohérents et export/import si utile. Persistance réelle via IndexedDB/localStorage selon le besoin, gestion des erreurs et restauration après fermeture. Mets à jour l'interface immédiatement après chaque action; synchronise les onglets via BroadcastChannel/storage et gère online/offline. Les données multi-utilisateurs/multi-appareils exigent un backend réel : sans configuration fournie, livre un mode local fonctionnel et une couche distante isolée, sans prétendre que la synchronisation distante fonctionne. N'invente aucune clé, compte, paiement, notification push ou API.
+
+PHASE D — ROBUSTESSE ANDROID : mobile-first strict, petits écrans, safe-area-inset, cibles tactiles >=44px, clavier virtuel, portrait/paysage selon la demande, tablette, accessibilité, labels, focus, aria-live, validation/échappement des entrées, aucun eval ni secret client. Prévois états loading/success/error/empty/offline et messages utiles. Pas de framework nécessitant un build web séparé. Référence correctement style.css et app.js. Aucun TODO, lorem ipsum, bouton factice ou code tronqué.
+
+LIVRABLE : retourne exactement index.html, style.css et app.js complets dans le JSON strict. La demande originale est prioritaire. L'application doit permettre de réaliser les principaux parcours sans bouton inactif ni perte de données locales.`;
   let files=await generateFiles(system,language,'Application Android mobile');
-  const androidIssues=inspectSiteFiles(files);
-  if(androidIssues.length){
-    const qaPrompt=`AUDIT QA AVANT COMPILATION ANDROID. Corrige uniquement les problèmes ci-dessous sans supprimer de fonctionnalités, sans simplifier le design premium et sans changer le besoin métier. Vérifie également les interactions, les IDs DOM, les formulaires, la navigation mobile, la persistance locale et les états d'erreur. Retourne les trois fichiers complets.
-
-PROBLÈMES STATIQUES :
-${androidIssues.join("\n")}
-
-FICHIERS :
-${files.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
-    files=await generateFiles(qaPrompt,language,'Correction QA Android');
-    const remaining=inspectSiteFiles(files);
-    if(remaining.length) throw new Error(`Contrôle qualité Android non validé : ${remaining.join(' ')}`);
-  }
+  const initialIssues=inspectSiteFiles(files);
+  const qaPrompt=`AUDIT QA OBLIGATOIRE AVANT COMPILATION ANDROID. Tu es l'ingénieur QA principal. Vérifie la couverture de la demande originale, les parcours métier, la navigation, chaque bouton/lien/formulaire, les IDs DOM, les sélecteurs, la syntaxe JS/CSS, la persistance après rechargement, la synchronisation des onglets, la validation et l'échappement des entrées, les états chargement/vide/erreur/hors-ligne et le rendu mobile sans débordement. Corrige réellement les défauts sans supprimer de fonctionnalités ni dégrader le design. Pas de faux backend, liens #, TODO, lorem ipsum ou commandes factices. Cette passe est obligatoire même si aucun défaut syntaxique n'a été détecté.\n\nDEMANDE ORIGINALE :\n${prompt}\n\nDÉFAUTS STATIQUES :\n${initialIssues.length?initialIssues.join("\n"):'Aucun défaut syntaxique détecté; poursuivre l’audit fonctionnel.'}\n\nFICHIERS :\n${files.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
+  files=await generateFiles(qaPrompt,language,'Audit fonctionnel et amélioration QA Android');
+  const remaining=inspectSiteFiles(files);
+  if(remaining.length) throw new Error(`Contrôle qualité Android non validé : ${remaining.join(' ')}`);
   const buildId=crypto.randomUUID(); const projectPath=`apk-projects/${buildId}`;
   const logo=String(body.logo||''); let logoSvg='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="100" fill="#07110d"/><path d="M256 60 315 197 452 256 315 315 256 452 197 315 60 256 197 197Z" fill="#39ff14"/></svg>';
   if(logo.startsWith('data:image/svg+xml')) { try { const encoded=logo.split(',')[1]||''; logoSvg=decodeURIComponent(escape(atob(encoded))); } catch { /* keep safe default icon */ } }
@@ -521,7 +523,7 @@ ${files.map(f=>`--- ${f.file} ---\n${f.data}`).join("\n")}`;
   const logoData=logo.startsWith('data:image/')&&!logo.startsWith('data:image/svg+xml')?logo:'';
   const packageJson={name:slugify(appName)||'android-app',version:'1.0.0',private:true,scripts:{},dependencies:{'@capacitor/core':'^7.4.3'},devDependencies:{'@capacitor/cli':'^7.4.3','@capacitor/android':'^7.4.3','@capacitor/assets':'^3.0.5','sharp':'^0.34.3'}};
   const capConfig={appId:packageId,appName,webDir:'www',server:{androidScheme:'https'},android:{allowMixedContent:false}};
-  const all:any[]=[{file:`${projectPath}/package.json`,data:JSON.stringify(packageJson,null,2)},{file:`${projectPath}/capacitor.config.json`,data:JSON.stringify(capConfig,null,2)},{file:`${projectPath}/www/index.html`,data:html.replace(/<link[^>]+href=["']style\.css["'][^>]*>/i,'').replace(/<script[^>]+src=["']app\.js["'][^>]*><\/script>/i,'')},{file:`${projectPath}/www/style.css`,data:files.find(f=>f.file==='style.css')!.data},{file:`${projectPath}/www/app.js`,data:files.find(f=>f.file==='app.js')!.data},{file:`${projectPath}/www/assets/logo.svg`,data:logoSvg},{file:`${projectPath}/resources/icon.svg`,data:logoSvg}];
+  const all:any[]=[{file:`${projectPath}/package.json`,data:JSON.stringify(packageJson,null,2)},{file:`${projectPath}/capacitor.config.json`,data:JSON.stringify(capConfig,null,2)},{file:`${projectPath}/www/index.html`,data:html},{file:`${projectPath}/www/style.css`,data:files.find(f=>f.file==='style.css')!.data},{file:`${projectPath}/www/app.js`,data:files.find(f=>f.file==='app.js')!.data},{file:`${projectPath}/www/assets/logo.svg`,data:logoSvg},{file:`${projectPath}/resources/icon.svg`,data:logoSvg}];
   if(logoData) all.push({file:`${projectPath}/www/assets/user-logo-data.txt`,data:logoData});
   for(const file of all){const path=`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${file.file.split('/').map(encodeURIComponent).join('/')}`;let old:any=null;try{old=await githubRequest(path,token)}catch{}await githubRequest(path,token,{method:'PUT',body:JSON.stringify({message:`Add Android app build ${buildId}`,content:base64EncodeUtf8(file.data),branch:'main',...(old?.sha?{sha:old.sha}:{})})});}
   await dbRequest('app_builds',{method:'POST',body:JSON.stringify({id:buildId,owner_id:userId,app_name:appName,package_id:packageId,status:'queued'})});
@@ -657,6 +659,25 @@ serve(async (req: Request) => {
     if (action === "generate-apk") {
       const result=await createAndroidBuild(user.id,body);
       return json(result,202);
+    }
+    if (action === "list-apk-builds") {
+      const rows=await dbRequest(`app_builds?owner_id=eq.${encodeURIComponent(user.id)}&select=id,app_name,package_id,status,storage_path,file_size,error_message,created_at,updated_at&order=created_at.desc&limit=1000`);
+      const base=Deno.env.get("SUPABASE_URL")||"https://uhlapuxghvatorchvqen.supabase.co";
+      const owner=Deno.env.get("GITHUB_BUILD_OWNER")||""; const repo=Deno.env.get("GITHUB_BUILD_REPO")||"";
+      const builds=[];
+      for(const row of rows||[]){
+        let downloadUrl=null;
+        if(row.status==='success'&&row.storage_path){
+          try{
+            const safePath=String(row.storage_path).split('/').map(encodeURIComponent).join('/');
+            const signed=await fetch(`${base}/storage/v1/object/sign/generated-apks/${safePath}`,{method:'POST',headers:dbHeaders(),body:JSON.stringify({expiresIn:3600})});
+            const signedData=await signed.json();
+            if(signed.ok&&signedData.signedURL) downloadUrl=signedData.signedURL.startsWith('http')?signedData.signedURL:`${base}/storage/v1${signedData.signedURL}`;
+          }catch(error){console.error('APK signed URL unavailable for build',row.id,error)}
+        }
+        builds.push({...row,download_url:downloadUrl,source_url:owner&&repo?`https://github.com/${owner}/${repo}/tree/main/apk-projects/${row.id}`:null});
+      }
+      return json({ok:true,builds});
     }
     if (action === "get-apk-build") {
       const buildId=String(body.buildId||'');
