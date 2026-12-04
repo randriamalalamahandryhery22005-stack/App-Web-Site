@@ -392,7 +392,39 @@ async function handleAction(action:string, body:any, user:any) {
       const appName=String(body.appName||"Application").trim();
       const packageId=String(body.packageId||"com.application.app").toLowerCase();
       if(!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$/.test(packageId)) throw new Error("Identifiant Android invalide.");
-      const files=await generateFiles(String(body.prompt||""),"Français","Android");
+      const appPrompt=String(body.prompt||"");
+      const files=await generateFiles(appPrompt,"Français","Android");
+      // Add only the Android permissions that match features explicitly requested
+      // in the app description or generated source. Never grant every permission.
+      const permissionText=[appPrompt,...files.map((f:any)=>String(f.data||""))].join("\n").toLowerCase();
+      const androidPermissions:string[]=[];
+      const addPermission=(name:string)=>{if(!androidPermissions.includes(name))androidPermissions.push(name);};
+      const has=(pattern:RegExp)=>pattern.test(permissionText);
+      if(has(/\b(camera|caméra|prendre des photos|photographier|scanner|qr code|code.?barre|capture vidéo|video recording)\b/))
+        addPermission("android.permission.CAMERA");
+      if(has(/\b(micro|microphone|voice|voix|audio recording|enregistrer.*son|dictée|speech recognition|reconnaissance vocale)\b/))
+        addPermission("android.permission.RECORD_AUDIO");
+      if(has(/\b(gps|géolocalisation|geolocation|localisation|location|position actuelle|nearby|à proximité|itinéraire|navigation)\b/))
+        for(const p of ["android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"])addPermission(p);
+      if(has(/\b(contact|contacts|carnet d'adresses|address book)\b/))
+        for(const p of ["android.permission.READ_CONTACTS","android.permission.WRITE_CONTACTS"])addPermission(p);
+      if(has(/\b(calendar|calendrier|agenda|événement|rendez-vous)\b/))
+        for(const p of ["android.permission.READ_CALENDAR","android.permission.WRITE_CALENDAR"])addPermission(p);
+      if(has(/\b(send sms|envoi.*sms|envoyer.*sms|read sms|lire.*sms|messages texte)\b/))
+        addPermission("android.permission.SEND_SMS");
+      if(has(/\b(phone call|appel téléphonique|passer un appel|call phone|numéro de téléphone)\b/))
+        addPermission("android.permission.CALL_PHONE");
+      if(has(/\b(notification|notifications|push notification|alerte)\b/))
+        addPermission("android.permission.POST_NOTIFICATIONS");
+      if(has(/\b(bluetooth|bluetooth le|appareil bluetooth)\b/))
+        for(const p of ["android.permission.BLUETOOTH_SCAN","android.permission.BLUETOOTH_CONNECT"])addPermission(p);
+      if(has(/\b(nfc|paiement sans contact)\b/))addPermission("android.permission.NFC");
+      if(has(/\b(fingerprint|empreinte|biometric|biométrique|face id|reconnaissance faciale)\b/))
+        addPermission("android.permission.USE_BIOMETRIC");
+      if(has(/\b(health sensor|capteur cardiaque|fréquence cardiaque|body sensor)\b/))
+        addPermission("android.permission.BODY_SENSORS");
+      if(has(/\b(photo library|gallery|galerie|photos et vidéos|médias du téléphone|media files)\b/))
+        for(const p of ["android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"])addPermission(p);
       const buildId=crypto.randomUUID();
       const repoOwner=requiredEnv("GITHUB_BUILD_OWNER"), repoName=requiredEnv("GITHUB_BUILD_REPO");
       const path=`apk-projects/${buildId}/`;
@@ -400,6 +432,7 @@ async function handleAction(action:string, body:any, user:any) {
       const cap={appId:packageId,appName,webDir:"www"};
       const projectFiles=[{file:"package.json",data:JSON.stringify(pkg,null,2)},{file:"capacitor.config.json",data:JSON.stringify(cap,null,2)},
         ...files.map((f:any)=>({file:`www/${f.file}`,data:f.data})),
+        {file:"android-permissions.json",data:JSON.stringify(androidPermissions,null,2)},
         {file:"www/assets/user-logo-data.txt",data:String(body.logo||"")}];
       await pushGithubFiles(repoOwner,repoName,"main",projectFiles,"Créer le projet Android",path);
       await rest("app_builds",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({id:buildId,owner_id:uid,app_name:appName,package_id:packageId,status:"queued"})});
